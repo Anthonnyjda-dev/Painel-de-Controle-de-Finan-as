@@ -30,7 +30,11 @@ Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo
 
 ## Publicação
 
-A versão 1.0 usa a branch `release/v1.0`, o projeto `meu-financeiro` na Vercel e um PostgreSQL Neon. A raiz do projeto Vercel é `Finacas`. A função em `Finacas/api` atende as rotas da API em produção. As credenciais dos perfis e o segredo de sessão são variáveis privadas de produção.
+O projeto `meu-financeiro` na Vercel usa `Finacas` como raiz. O PostgreSQL fica no Neon e as credenciais são variáveis privadas de produção. O GitHub Actions executa build e lint para a `dev`, as branches `release/*` e os pull requests.
+
+- Comece cada alteração na `dev`. Envie os commits para o GitHub para guardar o trabalho e teste nessa branch antes de criar uma versão.
+- Para publicar, crie uma nova branch a partir da `dev` validada, como `release/v1.1`. Depois, selecione essa branch em **Settings → Environments → Production → Branch Tracking** na Vercel e inicie o primeiro deploy dela. Os próximos pushes para a branch selecionada publicam automaticamente.
+- A produção atual acompanha `release/v1.0`. As branches de versões anteriores guardam o código que foi publicado.
 
 ## Funcionalidades
 
