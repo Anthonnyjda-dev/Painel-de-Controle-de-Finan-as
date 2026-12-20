@@ -1,7 +1,10 @@
 import { SignJWT, jwtVerify } from 'jose';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createEmailSender } from './email.mjs';
 import {
-  accountSessionSeconds, allowAuthAttempt, createAccountSession, createPool, findAccountSession,
-  registerUser, resetPassword, revokeAccountSession, validPassword, validUsername, verifyPassword,
+  accountSessionSeconds, allowAuthAttempt, confirmEmail, createAccountSession, createEmailPasswordReset,
+  createPool, findAccountSession, issueEmailConfirmation, normalizeEmail, registerUser, resetPassword,
+  revokeAccountSession, validPassword, validUsername, verifyPassword,
 } from './accounts.mjs';
 
 const cookieName = 'meu_financeiro_session';
@@ -16,7 +19,8 @@ function readCookie(request, name) {
 }
 
 function publicProfile(profile) {
-  return { id: profile.id, name: profile.name, ...(profile.passwordKey ? {} : { storage: 'database' }) };
+  const { id, name, email, email_verified_at: verifiedAt } = profile;
+  return { id, name, ...(profile.passwordKey ? {} : { storage: 'database', email, emailVerified: Boolean(verifiedAt) }) };
 }
 
 function send(response, status, body) {
@@ -46,10 +50,20 @@ function validEntry(entry) {
     && Number.isSafeInteger(entry.amountCents) && entry.amountCents > 0 && entry.amountCents <= 900719925474099;
 }
 
-export function createFinanceApi(config) {
+export function createFinanceApi(config, sendEmail = createEmailSender(config)) {
   const pool = createPool(config);
   const secret = new TextEncoder().encode(config.SESSION_SECRET || '');
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${config.COOKIE_SECURE === 'true' ? '; Secure' : ''}`;
+
+  async function deliver(to, kind, code) {
+    try {
+      await sendEmail({ to, kind, code });
+      return true;
+    } catch (error) {
+      console.error('Falha no envio de e-mail:', error.name);
+      return false;
+    }
+  }
 
   async function currentProfile(request) {
     const accountToken = readCookie(request, accountCookieName);
@@ -91,7 +105,7 @@ export function createFinanceApi(config) {
         return send(response, 400, { error: 'Requisição inválida.' });
       }
 
-      if (method === 'POST' && ['login', 'register', 'reset'].includes(route)) {
+      if (method === 'POST' && ['login', 'register', 'reset', 'recover', 'email', 'verifyemail'].includes(route)) {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
           return send(response, 400, { error: 'Requisição inválida.' });
         }
@@ -102,33 +116,67 @@ export function createFinanceApi(config) {
         } catch {
           return send(response, 400, { error: 'Requisição inválida.' });
         }
-        const { username, password, name, invite, code } = body || {};
+        const { username, password, passwordConfirmation, email, invite, code } = body || {};
         const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
-        if (!validUsername(user) || typeof password !== 'string' || !password || password.length > 128) {
+        const address = normalizeEmail(email);
+        const emailAction = ['recover', 'email', 'verifyemail'].includes(route);
+        const profile = ['email', 'verifyemail'].includes(route) ? await currentProfile(request) : null;
+        if (['email', 'verifyemail'].includes(route) && (!profile || profile.passwordKey)) {
+          return send(response, 401, { error: 'Entre na sua conta para confirmar seu e-mail.' });
+        }
+        if (['recover', 'email', 'register'].includes(route) && !address) {
+          return send(response, 400, { error: 'Informe um e-mail válido.' });
+        }
+        const identifier = route === 'reset' ? normalizeEmail(user) || user : user;
+        if (!emailAction && ((!validUsername(user) && !(route === 'reset' && normalizeEmail(user)))
+          || typeof password !== 'string' || !password || password.length > 128)) {
           return send(response, 400, { error: 'Confira o usuário e a senha.' });
         }
-        if (!await allowAuthAttempt(pool, request, route, user, config.VERCEL === '1')) {
+        if (!await allowAuthAttempt(pool, request, route, profile?.id || address || identifier, config.VERCEL === '1')) {
           response.setHeader('Retry-After', '900');
           return send(response, 429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
         }
 
-        const mock = profiles.find(({ name }) => name.toLowerCase() === user);
-        if (route === 'register') {
-          const displayName = typeof name === 'string' ? name.trim() : '';
-          if (!displayName || displayName.length > 60 || !validPassword(password)) {
-            return send(response, 400, { error: 'Informe seu nome e uma senha de pelo menos 8 caracteres.' });
+        if (['recover', 'email', 'register'].includes(route) && !sendEmail) {
+          return send(response, 503, { error: 'O serviço de e-mail ainda não está configurado.' });
+        }
+        if (route === 'recover') {
+          const started = Date.now();
+          const resetCode = await createEmailPasswordReset(pool, address);
+          if (resetCode) await deliver(address, 'reset', resetCode);
+          await delay(Math.max(0, 4200 - (Date.now() - started)));
+          return send(response, 200, {});
+        }
+        if (route === 'email') {
+          if (typeof password !== 'string' || !password || password.length > 128) {
+            return send(response, 400, { error: 'Informe sua senha atual.' });
           }
-          const registered = !mock && await registerUser(pool, { username: user, name: displayName, password, invite });
-          return registered
-            ? send(response, 201, {})
-            : send(response, 400, { error: 'Convite inválido ou expirado, ou usuário indisponível.' });
+          const confirmation = await issueEmailConfirmation(pool, { id: profile.id, email: address, password });
+          if (!confirmation) return send(response, 400, { error: 'Confira sua senha e o endereço de e-mail.' });
+          const sent = await deliver(address, 'confirmation', confirmation);
+          return sent ? send(response, 200, {}) : send(response, 503, { error: 'Não foi possível enviar o código. Tente novamente.' });
+        }
+        if (route === 'verifyemail') {
+          return await confirmEmail(pool, profile.id, code)
+            ? send(response, 200, {})
+            : send(response, 400, { error: 'Código de confirmação inválido ou expirado.' });
         }
 
+        const mock = profiles.find(({ name }) => name.toLowerCase() === user);
+        if (route === 'register') {
+          if (!validPassword(password) || password !== passwordConfirmation) {
+            return send(response, 400, { error: 'Use pelo menos 8 caracteres e confirme a mesma senha.' });
+          }
+          const confirmation = !mock && await registerUser(pool, { username: user, email: address, password, invite });
+          if (!confirmation) return send(response, 400, { error: 'Convite inválido ou expirado, ou dados de cadastro indisponíveis.' });
+          const emailSent = await deliver(address, 'confirmation', confirmation);
+          return send(response, 201, { emailSent });
+        }
         if (route === 'reset') {
           if (!validPassword(password)) {
             return send(response, 400, { error: 'Informe uma senha de pelo menos 8 caracteres.' });
           }
-          const reset = !mock && await resetPassword(pool, { username: user, code, password });
+          const reset = !mock && await resetPassword(pool, { identifier, code, password });
           return reset
             ? send(response, 200, {})
             : send(response, 400, { error: 'Código de recuperação inválido ou expirado.' });
@@ -151,7 +199,7 @@ export function createFinanceApi(config) {
         }
 
         const { rows: [account] } = await pool.query(
-          'SELECT id, name, password_hash FROM finance_users WHERE username = $1', [user],
+          'SELECT id, name, password_hash, email, email_verified_at FROM finance_users WHERE username = $1', [user],
         );
         if (!await verifyPassword(password, account?.password_hash)) {
           return send(response, 401, { error: 'Usuário ou senha incorretos.' });

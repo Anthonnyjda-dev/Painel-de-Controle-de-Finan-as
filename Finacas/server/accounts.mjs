@@ -21,6 +21,12 @@ export const createPool = (config) => new Pool(config.DATABASE_URL
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');
+export function normalizeEmail(value) {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
 export const validUsername = (value) => /^[a-z0-9_.-]{3,32}$/.test(value);
 export const validPassword = (value) => typeof value === 'string' && value.length <= 128
   && Array.from(value).length >= 8;
@@ -47,7 +53,7 @@ export async function createInvite(pool) {
   return token;
 }
 
-export async function registerUser(pool, { invite, username, name, password }) {
+export async function registerUser(pool, { invite, username, email, password }) {
   if (typeof invite !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite)) return false;
   const hash = digest(invite);
   const { rowCount } = await pool.query(
@@ -56,16 +62,17 @@ export async function registerUser(pool, { invite, username, name, password }) {
   if (!rowCount) return false;
 
   const passwordHash = await hashPassword(password);
+  const code = newToken();
   try {
     const result = await pool.query(`
       WITH redeemed AS (
         DELETE FROM finance_invites WHERE token_hash = $1 AND expires_at > now()
         RETURNING token_hash
       )
-      INSERT INTO finance_users (id, username, name, password_hash)
-      SELECT $2, $3, $4, $5 FROM redeemed
-    `, [hash, randomUUID(), username, name, passwordHash]);
-    return result.rowCount === 1;
+      INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
+      SELECT $2, $3, $3, $4, $5, $6, now() + interval '30 minutes' FROM redeemed
+    `, [hash, randomUUID(), username, passwordHash, email, digest(code)]);
+    return result.rowCount === 1 ? code : null;
   } catch (error) {
     if (error.code === '23505') return false;
     throw error;
@@ -82,12 +89,13 @@ export async function createPasswordReset(pool, username) {
   return result.rowCount === 1 ? token : null;
 }
 
-export async function resetPassword(pool, { username, code, password }) {
+export async function resetPassword(pool, { identifier, code, password }) {
   if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
-  const credentials = [username, digest(code)];
+  const credentials = [identifier, digest(code)];
   const result = await pool.query(`
     SELECT 1 FROM finance_users
-    WHERE username = $1 AND reset_token_hash = $2 AND reset_expires_at > now()
+    WHERE (username = $1 OR (email = $1 AND email_verified_at IS NOT NULL))
+      AND reset_token_hash = $2 AND reset_expires_at > now()
   `, credentials);
   if (!result.rowCount) return false;
 
@@ -98,7 +106,8 @@ export async function resetPassword(pool, { username, code, password }) {
     const { rows: [account] } = await client.query(`
       UPDATE finance_users
       SET password_hash = $3, reset_token_hash = NULL, reset_expires_at = NULL
-      WHERE username = $1 AND reset_token_hash = $2 AND reset_expires_at > now()
+      WHERE (username = $1 OR (email = $1 AND email_verified_at IS NOT NULL))
+      AND reset_token_hash = $2 AND reset_expires_at > now()
       RETURNING id
     `, [...credentials, passwordHash]);
     if (account) await client.query('DELETE FROM finance_sessions WHERE user_id = $1', [account.id]);
@@ -110,6 +119,46 @@ export async function resetPassword(pool, { username, code, password }) {
   } finally {
     client.release();
   }
+}
+
+export async function createEmailPasswordReset(pool, email) {
+  const token = newToken();
+  const result = await pool.query(`
+    UPDATE finance_users
+    SET reset_token_hash = $2, reset_expires_at = now() + interval '30 minutes'
+    WHERE email = $1 AND email_verified_at IS NOT NULL
+  `, [email, digest(token)]);
+  return result.rowCount === 1 ? token : null;
+}
+
+export async function issueEmailConfirmation(pool, { id, email, password }) {
+  const { rows: [account] } = await pool.query(
+    'SELECT password_hash FROM finance_users WHERE id = $1 AND email_verified_at IS NULL', [id],
+  );
+  if (!await verifyPassword(password, account?.password_hash)) return null;
+
+  const code = newToken();
+  try {
+    const result = await pool.query(`
+      UPDATE finance_users
+      SET email = $2, email_token_hash = $3, email_token_expires_at = now() + interval '30 minutes'
+      WHERE id = $1 AND password_hash = $4 AND email_verified_at IS NULL
+    `, [id, email, digest(code), account.password_hash]);
+    return result.rowCount === 1 ? code : null;
+  } catch (error) {
+    if (error.code === '23505') return null;
+    throw error;
+  }
+}
+
+export async function confirmEmail(pool, id, code) {
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
+  const { rowCount } = await pool.query(`
+    UPDATE finance_users
+    SET email_verified_at = now(), email_token_hash = NULL, email_token_expires_at = NULL
+    WHERE id = $1 AND email_verified_at IS NULL AND email_token_hash = $2 AND email_token_expires_at > now()
+  `, [id, digest(code)]);
+  return rowCount === 1;
 }
 
 export async function allowAuthAttempt(pool, request, route, username, vercel) {
@@ -147,7 +196,7 @@ export async function createAccountSession(pool, { id, password_hash: passwordHa
 
 export async function findAccountSession(pool, token) {
   const { rows } = await pool.query(`
-    SELECT u.id, u.name FROM finance_sessions AS s
+    SELECT u.id, u.name, u.email, u.email_verified_at FROM finance_sessions AS s
     JOIN finance_users AS u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > now()
   `, [digest(token)]);
