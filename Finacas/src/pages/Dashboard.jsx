@@ -38,7 +38,7 @@ function TransactionRow({ entry, children }) {
   );
 }
 
-export function Dashboard({ profileName, onLogout, sessionError, darkMode, onToggleTheme }) {
+export function Dashboard({ profileName, storeDescriptions, onLogout, sessionError, darkMode, onToggleTheme }) {
   const { transactions, addTransaction, deleteTransaction, canImportLegacy, importLegacy, status, retryLoad } = useFinance();
   const [view, setView] = useState('weekly');
   const [selectedDay, setSelectedDay] = useState(localDate);
@@ -177,7 +177,9 @@ export function Dashboard({ profileName, onLogout, sessionError, darkMode, onTog
           <section className="panel history-panel"><div className="panel-heading"><div><span className="eyebrow">MOVIMENTAÇÕES</span><h2>Histórico da semana</h2></div><span className="count">{weekEntries.length} registros</span></div>{historyError && <p className="form-error" role="alert">{historyError}</p>}{!hasEntries ? <div className="empty"><span>▤</span><h3>Nenhum lançamento nesta semana</h3><p>Seus recebimentos e gastos aparecerão aqui.</p></div> : <ul className="entries">{weekEntries.map((entry) => <TransactionRow key={entry.id} entry={entry}><button type="button" className="delete" aria-label={`Excluir ${entry.description}`} title="Excluir lançamento" onClick={() => removeEntry(entry)} disabled={!canEdit}>×</button></TransactionRow>)}</ul>}</section></div>
         </>
       )}
-      <footer>Valores e datas são salvos no banco. As descrições ficam neste navegador.</footer>
+      <footer>{storeDescriptions
+        ? 'Seus lançamentos são salvos na sua conta.'
+        : 'Valores e datas são salvos no banco. As descrições ficam neste navegador.'}</footer>
     </div>
   </main>;
 }

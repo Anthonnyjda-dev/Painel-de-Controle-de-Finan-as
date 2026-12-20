@@ -1,11 +1,23 @@
 import { SignJWT, jwtVerify } from 'jose';
-import { Pool } from 'pg';
+import {
+  accountSessionSeconds, allowAuthAttempt, createAccountSession, createPool, findAccountSession,
+  registerUser, revokeAccountSession, validPassword, validUsername, verifyPassword,
+} from './accounts.mjs';
 
 const cookieName = 'meu_financeiro_session';
+const accountCookieName = 'meu_financeiro_account';
 const profiles = [
   { id: 'anthonny', name: 'Anthonny', passwordKey: 'MOCK_ANTHONNY_PASSWORD' },
   { id: 'pai', name: 'Wesley', passwordKey: 'MOCK_WESLEY_PASSWORD' },
 ];
+
+function readCookie(request, name) {
+  return request.headers.cookie?.split(/;\s*/).find((cookie) => cookie.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+function publicProfile(profile) {
+  return { id: profile.id, name: profile.name, ...(profile.passwordKey ? {} : { storage: 'database' }) };
+}
 
 function send(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -30,21 +42,21 @@ function validEntry(entry) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === entry.date
     && typeof entry.id === 'string' && entry.id.length > 0 && entry.id.length <= 100
     && ['income', 'expense'].includes(entry.type)
+    && (entry.description === undefined || (typeof entry.description === 'string' && Array.from(entry.description).length <= 100))
     && Number.isSafeInteger(entry.amountCents) && entry.amountCents > 0 && entry.amountCents <= 900719925474099;
 }
 
 export function createFinanceApi(config) {
-  const pool = new Pool(config.DATABASE_URL ? { connectionString: config.DATABASE_URL } : {
-    host: config.PGHOST,
-    port: Number(config.PGPORT || 5432),
-    database: config.PGDATABASE,
-    user: config.PGUSER,
-  });
+  const pool = createPool(config);
   const secret = new TextEncoder().encode(config.SESSION_SECRET || '');
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${config.COOKIE_SECURE === 'true' ? '; Secure' : ''}`;
 
   async function currentProfile(request) {
-    const token = request.headers.cookie?.split('; ').find((cookie) => cookie.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
+    const accountToken = readCookie(request, accountCookieName);
+    if (accountToken && /^[A-Za-z0-9_-]{43}$/.test(accountToken)) {
+      return findAccountSession(pool, accountToken);
+    }
+    const token = readCookie(request, cookieName);
     if (!token) return undefined;
     try {
       const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], audience: 'meu-financeiro' });
@@ -54,13 +66,14 @@ export function createFinanceApi(config) {
     }
   }
 
-  async function insertEntries(profileId, entries) {
+  async function insertEntries(profile, entries) {
     await pool.query(`
-      INSERT INTO finance_transactions (profile_id, id, type, amount_cents, entry_date)
-      SELECT $1, item.id, item.type, item."amountCents", item.date
-      FROM jsonb_to_recordset($2::jsonb) AS item(id text, type text, "amountCents" bigint, date date)
+      INSERT INTO finance_transactions (profile_id, id, type, amount_cents, entry_date, description)
+      SELECT $1, item.id, item.type, item."amountCents", item.date,
+        CASE WHEN $3 THEN NULL ELSE item.description END
+      FROM jsonb_to_recordset($2::jsonb) AS item(id text, type text, "amountCents" bigint, date date, description text)
       ON CONFLICT (profile_id, id) DO NOTHING
-    `, [profileId, JSON.stringify(entries)]);
+    `, [profile.id, JSON.stringify(entries), Boolean(profile.passwordKey)]);
   }
 
   return async function financeApi(request, response, next) {
@@ -73,37 +86,95 @@ export function createFinanceApi(config) {
     try {
       const route = pathname.slice('/api/finance/'.length);
       const method = request.method;
+      const fetchSite = request.headers['sec-fetch-site'];
+      if (method !== 'GET' && ['cross-site', 'same-site'].includes(fetchSite)) {
+        return send(response, 400, { error: 'Requisição inválida.' });
+      }
 
-      if (method === 'POST' && route === 'login') {
-        const { username, password } = await readBody(request);
-        const profile = profiles.find(({ name, passwordKey }) =>
-          typeof username === 'string' && name.toLowerCase() === username.trim().toLowerCase()
-          && password === config[passwordKey]);
-        if (!profile) return send(response, 401, { error: 'Usuário ou senha incorretos.' });
-        const token = await new SignJWT({})
-          .setProtectedHeader({ alg: 'HS256' })
-          .setAudience('meu-financeiro')
-          .setSubject(profile.id)
-          .setExpirationTime('400d')
-          .sign(secret);
-        response.setHeader('Set-Cookie', `${cookieName}=${token}; ${cookieFlags}; Max-Age=34560000`);
-        return send(response, 200, { id: profile.id, name: profile.name });
+      if (method === 'POST' && ['login', 'register'].includes(route)) {
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
+          return send(response, 400, { error: 'Requisição inválida.' });
+        }
+
+        let body;
+        try {
+          body = await readBody(request);
+        } catch {
+          return send(response, 400, { error: 'Requisição inválida.' });
+        }
+        const { username, password, name, invite } = body || {};
+        const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
+        if (!validUsername(user) || typeof password !== 'string' || !password || password.length > 128) {
+          return send(response, 400, { error: 'Confira o usuário e a senha.' });
+        }
+        if (!await allowAuthAttempt(pool, request, route, user, config.VERCEL === '1')) {
+          response.setHeader('Retry-After', '900');
+          return send(response, 429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
+        }
+
+        const mock = profiles.find(({ name }) => name.toLowerCase() === user);
+        if (route === 'register') {
+          const displayName = typeof name === 'string' ? name.trim() : '';
+          if (!displayName || displayName.length > 60 || !validPassword(password)) {
+            return send(response, 400, { error: 'Informe seu nome e uma senha de pelo menos 15 caracteres.' });
+          }
+          const registered = !mock && await registerUser(pool, { username: user, name: displayName, password, invite });
+          return registered
+            ? send(response, 201, {})
+            : send(response, 400, { error: 'Convite inválido ou expirado, ou usuário indisponível.' });
+        }
+
+        if (mock && password === config[mock.passwordKey]) {
+          const token = await new SignJWT({})
+            .setProtectedHeader({ alg: 'HS256' })
+            .setAudience('meu-financeiro')
+            .setSubject(mock.id)
+            .setExpirationTime('400d')
+            .sign(secret);
+          const previous = readCookie(request, accountCookieName);
+          if (previous) await revokeAccountSession(pool, previous);
+          response.setHeader('Set-Cookie', [
+            `${accountCookieName}=; ${cookieFlags}; Max-Age=0`,
+            `${cookieName}=${token}; ${cookieFlags}; Max-Age=34560000`,
+          ]);
+          return send(response, 200, publicProfile(mock));
+        }
+
+        const { rows: [account] } = await pool.query(
+          'SELECT id, name, password_hash FROM finance_users WHERE username = $1', [user],
+        );
+        if (!await verifyPassword(password, account?.password_hash)) {
+          return send(response, 401, { error: 'Usuário ou senha incorretos.' });
+        }
+        const previous = readCookie(request, accountCookieName);
+        if (previous) await revokeAccountSession(pool, previous);
+        const token = await createAccountSession(pool, account.id);
+        response.setHeader('Set-Cookie', [
+          `${cookieName}=; ${cookieFlags}; Max-Age=0`,
+          `${accountCookieName}=${token}; ${cookieFlags}; Max-Age=${accountSessionSeconds}`,
+        ]);
+        return send(response, 200, publicProfile(account));
       }
 
       if (method === 'POST' && route === 'logout') {
-        response.setHeader('Set-Cookie', `${cookieName}=; ${cookieFlags}; Max-Age=0`);
+        const token = readCookie(request, accountCookieName);
+        if (token) await revokeAccountSession(pool, token);
+        response.setHeader('Set-Cookie', [
+          `${cookieName}=; ${cookieFlags}; Max-Age=0`,
+          `${accountCookieName}=; ${cookieFlags}; Max-Age=0`,
+        ]);
         return send(response, 200, {});
       }
 
       const profile = await currentProfile(request);
       if (method === 'GET' && route === 'session') {
-        return send(response, 200, profile ? { id: profile.id, name: profile.name } : null);
+        return send(response, 200, profile ? publicProfile(profile) : null);
       }
       if (!profile) return send(response, 401, { error: 'Entre no seu perfil para continuar.' });
 
       if (method === 'GET' && route === 'transactions') {
         const { rows } = await pool.query(`
-          SELECT id, type, amount_cents AS "amountCents", to_char(entry_date, 'YYYY-MM-DD') AS date
+          SELECT id, type, amount_cents AS "amountCents", to_char(entry_date, 'YYYY-MM-DD') AS date, description
           FROM finance_transactions WHERE profile_id = $1
           ORDER BY entry_date DESC, created_at DESC
         `, [profile.id]);
@@ -115,7 +186,7 @@ export function createFinanceApi(config) {
         if (!Array.isArray(entries) || !entries.every(validEntry)) {
           return send(response, 400, { error: 'Confira os valores e as datas dos lançamentos.' });
         }
-        await insertEntries(profile.id, entries);
+        await insertEntries(profile, entries);
         return send(response, 200, {});
       }
 
@@ -128,7 +199,7 @@ export function createFinanceApi(config) {
 
       return send(response, 404, { error: 'Operação indisponível.' });
     } catch (error) {
-      console.error('Erro na API de finanças:', error.message);
+      console.error('Erro na API de finanças:', error.code || error.name);
       return send(response, 500, { error: 'Não foi possível concluir a operação. Tente novamente.' });
     }
   };

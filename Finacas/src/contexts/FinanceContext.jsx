@@ -9,7 +9,7 @@ function bankEntry({ id, type, amount, date }) {
   return { id: String(id), type, amountCents: Math.round(Number(amount) * 100), date };
 }
 
-export function FinanceProvider({ profileId, children }) {
+export function FinanceProvider({ profileId, storeDescriptions, children }) {
   const draft = useRef(null);
   const [entries, setEntries] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -23,7 +23,7 @@ export function FinanceProvider({ profileId, children }) {
   const previousEntries = [...(profileBackup?.transactions ?? []), ...(
     profileBackup?.legacyImported || !Array.isArray(legacyEntries) ? [] : legacyEntries
   )];
-  const canImportLegacy = !localData.imported && previousEntries.length > 0;
+  const canImportLegacy = !storeDescriptions && !localData.imported && previousEntries.length > 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,8 +74,9 @@ export function FinanceProvider({ profileId, children }) {
       draft.current = { fingerprint, entry: { ...transaction, id: crypto.randomUUID() } };
     }
     const { entry } = draft.current;
-    if (!rememberDescriptions([entry], false)) return false;
+    if (!storeDescriptions && !rememberDescriptions([entry], false)) return false;
     const row = bankEntry(entry);
+    if (storeDescriptions) row.description = entry.description;
     try {
       await financeApi('transactions', 'POST', { entries: [row] });
       draft.current = null;
@@ -96,10 +97,10 @@ export function FinanceProvider({ profileId, children }) {
     }
   }
 
-  const transactions = entries.map(({ amountCents, ...entry }) => ({
+  const transactions = entries.map(({ amountCents, description, ...entry }) => ({
     ...entry,
     amount: Number(amountCents) / 100,
-    description: localData.descriptions[entry.id] ?? (entry.type === 'income' ? 'Recebimento' : 'Gasto'),
+    description: (storeDescriptions ? description : localData.descriptions[entry.id]) ?? (entry.type === 'income' ? 'Recebimento' : 'Gasto'),
   }));
   const income = transactions.filter(({ type }) => type === 'income').reduce((total, { amount }) => total + amount, 0);
   const expense = transactions.filter(({ type }) => type === 'expense').reduce((total, { amount }) => total + amount, 0);

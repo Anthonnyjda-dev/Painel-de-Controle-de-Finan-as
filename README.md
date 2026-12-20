@@ -28,6 +28,25 @@ O PostgreSQL guarda o valor em centavos, a data escolhida, o horário do registr
 
 Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo navegador, entre no perfil correto e escolha **Importar lançamentos antigos**. A importação envia os lançamentos ao banco e preserva os registros originais no navegador. Os lançamentos anteriores sem perfil podem ser importados pelo perfil que você escolher.
 
+## Contas por convite
+
+O cadastro é restrito a quem recebe um convite. Cada código é de uso único e expira em 48 horas. Na tela inicial, a pessoa escolhe **Tenho um convite**, informa nome, usuário e uma senha com pelo menos 15 caracteres. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
+
+Para habilitar as contas numa instalação existente, faça backup do banco e reaplique o esquema dentro de uma transação. Use a URL do ambiente de destino, sem colocá-la no repositório.
+
+```bash
+cd Finacas
+psql "$DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f server/schema.sql
+```
+
+A partir de `Finacas`, o responsável pelo banco pode gerar um código no ambiente local:
+
+```bash
+node --env-file=.env.local server/invite.mjs
+```
+
+Para emitir um convite de produção, execute o mesmo script com a variável `DATABASE_URL` de produção configurada na sessão do terminal. Compartilhe o código diretamente com a pessoa convidada e mantenha a URL do banco privada. A migração deve ser aplicada antes de publicar esta versão.
+
 ## Publicação
 
 O projeto `meu-financeiro` na Vercel usa `Finacas` como raiz. O PostgreSQL fica no Neon e as credenciais são variáveis privadas de produção. O GitHub Actions executa build e lint para a `dev`, as branches `release/*` e os pull requests.
