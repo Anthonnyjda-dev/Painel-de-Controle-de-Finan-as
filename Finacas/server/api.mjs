@@ -116,7 +116,7 @@ export function createFinanceApi(config) {
         if (route === 'register') {
           const displayName = typeof name === 'string' ? name.trim() : '';
           if (!displayName || displayName.length > 60 || !validPassword(password)) {
-            return send(response, 400, { error: 'Informe seu nome e uma senha de pelo menos 15 caracteres.' });
+            return send(response, 400, { error: 'Informe seu nome e uma senha de pelo menos 8 caracteres.' });
           }
           const registered = !mock && await registerUser(pool, { username: user, name: displayName, password, invite });
           return registered
