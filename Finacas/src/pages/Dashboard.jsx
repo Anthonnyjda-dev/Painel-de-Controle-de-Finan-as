@@ -21,6 +21,23 @@ function sumByType(entries, type) {
     .reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0);
 }
 
+function TransactionRow({ entry, children }) {
+  const isIncome = entry.type === 'income';
+  return (
+    <li>
+      <span className={`entry-icon ${entry.type}`} aria-hidden="true">{isIncome ? '↗' : '↘'}</span>
+      <div className="entry-info">
+        <strong>{entry.description}</strong>
+        <small>{formatDate(entry.date)} · {isIncome ? 'Recebimento' : 'Gasto'}</small>
+      </div>
+      <strong className={isIncome ? 'green' : 'red'}>
+        {isIncome ? '+' : '−'} {formatCurrency(entry.amount)}
+      </strong>
+      {children}
+    </li>
+  );
+}
+
 export function Dashboard({ profileName, onLogout, sessionError, darkMode, onToggleTheme }) {
   const { transactions, addTransaction, deleteTransaction, canImportLegacy, importLegacy, status, retryLoad } = useFinance();
   const [view, setView] = useState('weekly');
@@ -137,7 +154,18 @@ export function Dashboard({ profileName, onLogout, sessionError, darkMode, onTog
                   <strong className="red">{formatCurrency(sumByType(dayEntries, 'expense') / 100)}</strong>
                 </div>
               </div>
-              {dayEntries.length === 0 && <p>Nenhum lançamento nessa data.</p>}
+              <section className="panel history-panel" aria-labelledby="daily-history-title">
+                <div className="panel-heading">
+                  <h2 id="daily-history-title">Lançamentos do dia</h2>
+                </div>
+                {dayEntries.length === 0 ? (
+                  <p>Nenhum lançamento nessa data.</p>
+                ) : (
+                  <ul className="entries">
+                    {dayEntries.map((entry) => <TransactionRow key={entry.id} entry={entry} />)}
+                  </ul>
+                )}
+              </section>
             </>
           )}
         </section>
@@ -146,7 +174,7 @@ export function Dashboard({ profileName, onLogout, sessionError, darkMode, onTog
           <section className="weekbar" aria-label="Selecionar semana"><div><span className="eyebrow">SEMANA SELECIONADA</span><strong>{formatDate(startKey)} a {formatDate(endKey)}</strong><small>Segunda a domingo {isCurrentWeek ? '· Semana atual' : ''}</small></div><div className="week-actions"><button type="button" aria-label="Semana anterior" onClick={() => setSelectedWeek(localDate(plusDays(start, -7)))}>‹</button><button className="today-button" type="button" onClick={() => setSelectedWeek(localDate(weekStart(new Date())))}>Hoje</button><button type="button" aria-label="Próxima semana" onClick={() => setSelectedWeek(localDate(plusDays(start, 7)))}>›</button></div></section>
           <section className="overview" aria-label="Resumo da semana"><div className="balance-card"><span>Saldo da semana</span><strong>{formatCurrency(balanceCents / 100)}</strong><p>{!hasEntries ? 'Adicione um lançamento para começar.' : balanceCents < 0 ? 'Atenção: seus gastos superaram os ganhos.' : expenseCents * 10 > incomeCents * 7 ? 'Atenção: os gastos estão próximos dos ganhos.' : 'Seus ganhos estão acima dos gastos.'}</p></div><div className="stat-card"><span>↗ Ganhos</span><strong className="green">{formatCurrency(incomeCents / 100)}</strong><small>Recebimentos da semana</small></div><div className="stat-card"><span>↘ Gastos</span><strong className="red">{formatCurrency(expenseCents / 100)}</strong><small>Despesas da semana</small></div></section>
           <div className="content-grid"><section className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">REGISTRO RÁPIDO</span><h2>Novo lançamento</h2></div></div><div className="kind-switch" role="group" aria-label="Tipo do lançamento"><button className={kind === 'income' ? 'active income' : ''} type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>＋ Recebimento</button><button className={kind === 'expense' ? 'active expense' : ''} type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>− Gasto</button></div><form onSubmit={save}><label htmlFor="description">Descrição</label><input id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={kind === 'income' ? 'Ex.: Corridas do dia' : 'Ex.: Combustível'} maxLength={100} required /><div className="input-row"><div><label htmlFor="amount">Valor (R$)</label><input id="amount" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" required /></div><div><label htmlFor="date">Data</label><input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="save-button" type="submit" disabled={!canEdit}>Salvar {kind === 'income' ? 'recebimento' : 'gasto'} <span>→</span></button></form></section>
-          <section className="panel history-panel"><div className="panel-heading"><div><span className="eyebrow">MOVIMENTAÇÕES</span><h2>Histórico da semana</h2></div><span className="count">{weekEntries.length} registros</span></div>{historyError && <p className="form-error" role="alert">{historyError}</p>}{!hasEntries ? <div className="empty"><span>▤</span><h3>Nenhum lançamento nesta semana</h3><p>Seus recebimentos e gastos aparecerão aqui.</p></div> : <ul className="entries">{weekEntries.map((entry) => <li key={entry.id}><span className={`entry-icon ${entry.type}`}>{entry.type === 'income' ? '↗' : '↘'}</span><div className="entry-info"><strong>{entry.description}</strong><small>{formatDate(entry.date)} · {entry.type === 'income' ? 'Recebimento' : 'Gasto'}</small></div><strong className={entry.type === 'income' ? 'green' : 'red'}>{entry.type === 'income' ? '+' : '−'} {formatCurrency(entry.amount)}</strong><button type="button" className="delete" aria-label={`Excluir ${entry.description}`} title="Excluir lançamento" onClick={() => removeEntry(entry)} disabled={!canEdit}>×</button></li>)}</ul>}</section></div>
+          <section className="panel history-panel"><div className="panel-heading"><div><span className="eyebrow">MOVIMENTAÇÕES</span><h2>Histórico da semana</h2></div><span className="count">{weekEntries.length} registros</span></div>{historyError && <p className="form-error" role="alert">{historyError}</p>}{!hasEntries ? <div className="empty"><span>▤</span><h3>Nenhum lançamento nesta semana</h3><p>Seus recebimentos e gastos aparecerão aqui.</p></div> : <ul className="entries">{weekEntries.map((entry) => <TransactionRow key={entry.id} entry={entry}><button type="button" className="delete" aria-label={`Excluir ${entry.description}`} title="Excluir lançamento" onClick={() => removeEntry(entry)} disabled={!canEdit}>×</button></TransactionRow>)}</ul>}</section></div>
         </>
       )}
       <footer>Valores e datas são salvos no banco. As descrições ficam neste navegador.</footer>
