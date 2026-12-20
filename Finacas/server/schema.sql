@@ -38,3 +38,7 @@ CREATE TABLE IF NOT EXISTS finance_auth_limits (
     attempts integer NOT NULL,
     expires_at timestamptz NOT NULL
 );
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS reset_token_hash text,
+    ADD COLUMN IF NOT EXISTS reset_expires_at timestamptz;

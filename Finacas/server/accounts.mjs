@@ -29,6 +29,12 @@ async function passwordKey(password, salt) {
   return deriveKey(password, Buffer.from(salt, 'hex'), 64, scryptOptions);
 }
 
+async function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const key = await passwordKey(password, salt);
+  return `${salt}:${key.toString('hex')}`;
+}
+
 export async function verifyPassword(password, storedHash) {
   const [salt, hash] = (storedHash || fallbackHash).split(':');
   const key = await passwordKey(password, salt);
@@ -49,8 +55,7 @@ export async function registerUser(pool, { invite, username, name, password }) {
   );
   if (!rowCount) return false;
 
-  const salt = randomBytes(16).toString('hex');
-  const key = await passwordKey(password, salt);
+  const passwordHash = await hashPassword(password);
   try {
     const result = await pool.query(`
       WITH redeemed AS (
@@ -59,11 +64,51 @@ export async function registerUser(pool, { invite, username, name, password }) {
       )
       INSERT INTO finance_users (id, username, name, password_hash)
       SELECT $2, $3, $4, $5 FROM redeemed
-    `, [hash, randomUUID(), username, name, `${salt}:${key.toString('hex')}`]);
+    `, [hash, randomUUID(), username, name, passwordHash]);
     return result.rowCount === 1;
   } catch (error) {
     if (error.code === '23505') return false;
     throw error;
+  }
+}
+
+export async function createPasswordReset(pool, username) {
+  const token = newToken();
+  const result = await pool.query(`
+    UPDATE finance_users
+    SET reset_token_hash = $2, reset_expires_at = now() + interval '30 minutes'
+    WHERE username = $1
+  `, [username, digest(token)]);
+  return result.rowCount === 1 ? token : null;
+}
+
+export async function resetPassword(pool, { username, code, password }) {
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
+  const credentials = [username, digest(code)];
+  const result = await pool.query(`
+    SELECT 1 FROM finance_users
+    WHERE username = $1 AND reset_token_hash = $2 AND reset_expires_at > now()
+  `, credentials);
+  if (!result.rowCount) return false;
+
+  const passwordHash = await hashPassword(password);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [account] } = await client.query(`
+      UPDATE finance_users
+      SET password_hash = $3, reset_token_hash = NULL, reset_expires_at = NULL
+      WHERE username = $1 AND reset_token_hash = $2 AND reset_expires_at > now()
+      RETURNING id
+    `, [...credentials, passwordHash]);
+    if (account) await client.query('DELETE FROM finance_sessions WHERE user_id = $1', [account.id]);
+    await client.query('COMMIT');
+    return Boolean(account);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -88,13 +133,16 @@ export async function allowAuthAttempt(pool, request, route, username, vercel) {
   return rows.every(({ client_key, attempts }) => attempts <= (client_key === keys[0] ? 30 : 10));
 }
 
-export async function createAccountSession(pool, userId) {
+export async function createAccountSession(pool, { id, password_hash: passwordHash }) {
   const token = newToken();
-  await pool.query(`
+  const result = await pool.query(`
+    WITH authenticated_user AS (
+      SELECT id FROM finance_users WHERE id = $2 AND password_hash = $4 FOR UPDATE
+    )
     INSERT INTO finance_sessions (token_hash, user_id, expires_at)
-    VALUES ($1, $2, now() + ($3 * interval '1 second'))
-  `, [digest(token), userId, accountSessionSeconds]);
-  return token;
+    SELECT $1, id, now() + ($3 * interval '1 second') FROM authenticated_user
+  `, [digest(token), id, accountSessionSeconds, passwordHash]);
+  return result.rowCount === 1 ? token : null;
 }
 
 export async function findAccountSession(pool, token) {

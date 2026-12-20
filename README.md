@@ -47,6 +47,16 @@ node --env-file=.env.local server/invite.mjs
 
 Para emitir um convite de produção, execute o mesmo script com a variável `DATABASE_URL` de produção configurada na sessão do terminal. Compartilhe o código diretamente com a pessoa convidada e mantenha a URL do banco privada. A migração deve ser aplicada antes de publicar esta versão.
 
+### Recuperar senha
+
+O responsável pelo banco gera um código para o usuário depois de confirmar a identidade da pessoa. A partir de `Finacas`, no ambiente local:
+
+```bash
+node --env-file=.env.local server/reset-password.mjs usuario
+```
+
+Na tela de login, a pessoa seleciona **Esqueci minha senha**, informa seu usuário, o código e a nova senha. O código vence em 30 minutos, só pode ser usado uma vez e é substituído quando outro é gerado. A alteração encerra as sessões anteriores e mantém os lançamentos na mesma conta. Os perfis de teste continuam usando suas credenciais configuradas no servidor. Para produção, execute o script com a `DATABASE_URL` do ambiente publicado depois de aplicar a migração.
+
 ## Publicação
 
 O projeto `meu-financeiro` na Vercel usa `Finacas` como raiz. O PostgreSQL fica no Neon e as credenciais são variáveis privadas de produção. O GitHub Actions executa build e lint para a `dev`, as branches `release/*` e os pull requests.

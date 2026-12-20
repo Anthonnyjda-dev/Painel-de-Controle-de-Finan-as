@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import {
   accountSessionSeconds, allowAuthAttempt, createAccountSession, createPool, findAccountSession,
-  registerUser, revokeAccountSession, validPassword, validUsername, verifyPassword,
+  registerUser, resetPassword, revokeAccountSession, validPassword, validUsername, verifyPassword,
 } from './accounts.mjs';
 
 const cookieName = 'meu_financeiro_session';
@@ -91,7 +91,7 @@ export function createFinanceApi(config) {
         return send(response, 400, { error: 'Requisição inválida.' });
       }
 
-      if (method === 'POST' && ['login', 'register'].includes(route)) {
+      if (method === 'POST' && ['login', 'register', 'reset'].includes(route)) {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
           return send(response, 400, { error: 'Requisição inválida.' });
         }
@@ -102,7 +102,7 @@ export function createFinanceApi(config) {
         } catch {
           return send(response, 400, { error: 'Requisição inválida.' });
         }
-        const { username, password, name, invite } = body || {};
+        const { username, password, name, invite, code } = body || {};
         const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
         if (!validUsername(user) || typeof password !== 'string' || !password || password.length > 128) {
           return send(response, 400, { error: 'Confira o usuário e a senha.' });
@@ -122,6 +122,16 @@ export function createFinanceApi(config) {
           return registered
             ? send(response, 201, {})
             : send(response, 400, { error: 'Convite inválido ou expirado, ou usuário indisponível.' });
+        }
+
+        if (route === 'reset') {
+          if (!validPassword(password)) {
+            return send(response, 400, { error: 'Informe uma senha de pelo menos 8 caracteres.' });
+          }
+          const reset = !mock && await resetPassword(pool, { username: user, code, password });
+          return reset
+            ? send(response, 200, {})
+            : send(response, 400, { error: 'Código de recuperação inválido ou expirado.' });
         }
 
         if (mock && password === config[mock.passwordKey]) {
@@ -148,7 +158,8 @@ export function createFinanceApi(config) {
         }
         const previous = readCookie(request, accountCookieName);
         if (previous) await revokeAccountSession(pool, previous);
-        const token = await createAccountSession(pool, account.id);
+        const token = await createAccountSession(pool, account);
+        if (!token) return send(response, 401, { error: 'Usuário ou senha incorretos.' });
         response.setHeader('Set-Cookie', [
           `${cookieName}=; ${cookieFlags}; Max-Age=0`,
           `${accountCookieName}=${token}; ${cookieFlags}; Max-Age=${accountSessionSeconds}`,

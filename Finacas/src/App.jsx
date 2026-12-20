@@ -9,9 +9,13 @@ function App() {
   const [loadingSession, setLoadingSession] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [registering, setRegistering] = useState(false);
+  const [mode, setMode] = useState('login');
+  const registering = mode === 'register';
+  const resetting = mode === 'reset';
+  const changingPassword = mode !== 'login';
+  const formTitle = registering ? 'Criar conta' : resetting ? 'Redefinir senha' : 'Entrar';
   const [name, setName] = useState('');
-  const [invite, setInvite] = useState('');
+  const [accessCode, setAccessCode] = useState('');
   const [notice, setNotice] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -36,22 +40,25 @@ function App() {
     return () => controller.abort();
   }, []);
 
-  async function signIn(event) {
+  async function submitAccessForm(event) {
     event.preventDefault();
     if (pending || loadingSession) return;
     setPending(true);
     setError('');
     setNotice('');
     try {
-      if (registering) {
-        await financeApi('register', 'POST', { username, password, name, invite: invite.trim() });
-        setRegistering(false);
-        setName('');
-        setInvite('');
-        setNotice('Conta criada. Entre com seu usuário e senha.');
-      } else {
+      if (mode === 'login') {
         setProfile(await financeApi('login', 'POST', { username, password }));
         setUsername('');
+      } else {
+        const code = accessCode.trim();
+        await financeApi(mode, 'POST', registering
+          ? { username, password, name, invite: code }
+          : { username, password, code });
+        setMode('login');
+        setName('');
+        setAccessCode('');
+        setNotice(registering ? 'Conta criada. Entre com seu usuário e senha.' : 'Senha redefinida. Entre com sua nova senha.');
       }
       setPassword('');
       setPasswordVisible(false);
@@ -60,6 +67,15 @@ function App() {
     } finally {
       setPending(false);
     }
+  }
+
+  function changeMode(nextMode) {
+    setMode(nextMode);
+    setError('');
+    setNotice('');
+    setPassword('');
+    setPasswordVisible(false);
+    setAccessCode('');
   }
 
   async function signOut() {
@@ -108,27 +124,30 @@ function App() {
           <div className="brand"><span className="brand-icon" aria-hidden="true">$</span>Meu Financeiro</div>
           <button className="theme-toggle" type="button" aria-pressed={darkMode} onClick={toggleTheme}>Modo escuro</button>
         </div>
-        <h1 id="profile-title">{registering ? 'Criar conta' : 'Entrar'}</h1>
+        <h1 id="profile-title">{formTitle}</h1>
         {notice && <p role="status">{notice}</p>}
-        <form onSubmit={signIn}>
+        {resetting && <p>Peça um código de recuperação ao responsável pelo Meu Financeiro.</p>}
+        <form onSubmit={submitAccessForm}>
           {registering && <>
             <label htmlFor="account-name">Nome</label>
             <input id="account-name" name="name" autoComplete="name" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} required />
-            <label htmlFor="invite">Código de convite</label>
-            <input id="invite" name="invite" autoComplete="off" autoCapitalize="none" spellCheck={false} value={invite} maxLength={50} onChange={(event) => setInvite(event.target.value)} required />
+          </>}
+          {changingPassword && <>
+            <label htmlFor="access-code">{registering ? 'Código de convite' : 'Código de recuperação'}</label>
+            <input id="access-code" name="access-code" autoComplete={resetting ? 'one-time-code' : 'off'} autoCapitalize="none" spellCheck={false} value={accessCode} maxLength={50} onChange={(event) => setAccessCode(event.target.value)} required />
           </>}
           <label htmlFor="username">Usuário</label>
           <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={32} onChange={(event) => setUsername(event.target.value)} required />
-          <label htmlFor="password">Senha</label>
+          <label htmlFor="password">{resetting ? 'Nova senha' : 'Senha'}</label>
           <div className="password-field">
             <input
               id="password"
               name="password"
               type={passwordVisible ? 'text' : 'password'}
-              autoComplete={registering ? 'new-password' : 'current-password'}
-              minLength={registering ? 8 : undefined}
+              autoComplete={changingPassword ? 'new-password' : 'current-password'}
+              minLength={changingPassword ? 8 : undefined}
               maxLength={128}
-              aria-describedby={registering ? 'password-hint' : undefined}
+              aria-describedby={changingPassword ? 'password-hint' : undefined}
               autoCapitalize="none"
               spellCheck={false}
               value={password}
@@ -149,18 +168,18 @@ function App() {
               </svg>
             </button>
           </div>
-          {registering && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
+          {changingPassword && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : registering ? 'Criar conta' : 'Entrar'}</button>
+          <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : formTitle}</button>
         </form>
-        <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => {
-          setRegistering(!registering);
-          setError('');
-          setNotice('');
-          setPassword('');
-          setPasswordVisible(false);
-          setInvite('');
-        }}>{registering ? 'Voltar para entrar' : 'Tenho um convite'}</button>
+        {mode === 'login' ? (
+          <>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('reset')}>Esqueci minha senha</button>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('register')}>Tenho um convite</button>
+          </>
+        ) : (
+          <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('login')}>Voltar para entrar</button>
+        )}
       </section>
     </main>
   );
