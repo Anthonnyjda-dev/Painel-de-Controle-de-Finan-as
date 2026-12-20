@@ -126,7 +126,7 @@ function App() {
               name="password"
               type={passwordVisible ? 'text' : 'password'}
               autoComplete={registering ? 'new-password' : 'current-password'}
-              minLength={registering ? 15 : undefined}
+              minLength={registering ? 8 : undefined}
               maxLength={128}
               aria-describedby={registering ? 'password-hint' : undefined}
               autoCapitalize="none"
@@ -149,7 +149,7 @@ function App() {
               </svg>
             </button>
           </div>
-          {registering && <small id="password-hint">Use pelo menos 15 caracteres.</small>}
+          {registering && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : registering ? 'Criar conta' : 'Entrar'}</button>
         </form>

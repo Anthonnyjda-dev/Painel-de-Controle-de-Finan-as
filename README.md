@@ -30,7 +30,7 @@ Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo
 
 ## Contas por convite
 
-O cadastro é restrito a quem recebe um convite. Cada código é de uso único e expira em 48 horas. Na tela inicial, a pessoa escolhe **Tenho um convite**, informa nome, usuário e uma senha com pelo menos 15 caracteres. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
+O cadastro é restrito a quem recebe um convite. Cada código é de uso único e expira em 48 horas. Na tela inicial, a pessoa escolhe **Tenho um convite**, informa nome, usuário e uma senha com pelo menos 8 caracteres. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
 
 Para habilitar as contas numa instalação existente, faça backup do banco e reaplique o esquema dentro de uma transação. Use a URL do ambiente de destino, sem colocá-la no repositório.
 

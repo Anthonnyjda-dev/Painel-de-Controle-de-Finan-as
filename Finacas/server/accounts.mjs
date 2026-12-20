@@ -23,7 +23,7 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');
 export const validUsername = (value) => /^[a-z0-9_.-]{3,32}$/.test(value);
 export const validPassword = (value) => typeof value === 'string' && value.length <= 128
-  && Array.from(value).length >= 15;
+  && Array.from(value).length >= 8;
 
 async function passwordKey(password, salt) {
   return deriveKey(password, Buffer.from(salt, 'hex'), 64, scryptOptions);
