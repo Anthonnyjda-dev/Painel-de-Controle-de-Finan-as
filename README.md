@@ -1,160 +1,42 @@
-# 💰 Controle Financeiro
+# Meu financeiro
 
-Um painel de controle financeiro desenvolvido com **React** para auxiliar no gerenciamento de receitas e despesas de forma simples, prática e intuitiva.
+Painel para registrar recebimentos e gastos diários pelo celular e consultar o fechamento semanal. A semana vai de segunda a domingo; a soma de ganhos, gastos e saldo aparece continuamente, inclusive no domingo. A mensagem de atenção aparece quando os gastos passam de 70% dos ganhos ou quando o saldo fica negativo. Sem lançamentos, o painel não indica excesso de gastos.
 
-## 📌 Sobre o Projeto
+## Rodar localmente
 
-O **Controle Financeiro** é uma aplicação web que permite registrar movimentações financeiras classificadas como **Entradas** e **Saídas**.
-
-A aplicação realiza automaticamente o cálculo dos valores totais e exibe um histórico completo das transações cadastradas, proporcionando uma visão clara da situação financeira do usuário.
-
----
-
-## 🚀 Funcionalidades
-
-- ✅ Cadastro de novas transações
-- ✅ Registro de entradas financeiras
-- ✅ Registro de saídas financeiras
-- ✅ Cálculo automático do saldo total
-- ✅ Exibição do total de entradas
-- ✅ Exibição do total de saídas
-- ✅ Histórico de transações
-- ✅ Remoção de transações
-- ✅ Interface moderna e responsiva
-- ✅ Atualização em tempo real utilizando React
-
----
-
-## 🎯 Como Funciona
-
-### Adicionando uma Transação
-
-1. Informe uma descrição.
-2. Digite o valor da movimentação.
-3. Escolha o tipo:
-   - 🟢 Entrada
-   - 🔴 Saída
-4. Clique em **Adicionar Transação**.
-
-### Atualização Automática
-
-Após o cadastro, o sistema:
-
-- Atualiza o total de entradas.
-- Atualiza o total de saídas.
-- Recalcula o saldo geral.
-- Adiciona a movimentação ao histórico.
-
-### Removendo uma Transação
-
-Basta clicar no ícone de lixeira para excluir o registro. Os valores do dashboard serão recalculados automaticamente.
-
----
-
-## 🖥️ Interface
-
-O painel apresenta:
-
-### 💚 Entradas
-Valor total recebido.
-
-### ❤️ Saídas
-Valor total gasto.
-
-### 💙 Saldo Total
-Diferença entre entradas e saídas.
-
-### 📋 Histórico de Transações
-
-Lista de todas as movimentações cadastradas contendo:
-
-- Descrição
-- Valor
-- Data
-- Ação de exclusão
-
----
-
-## ⚛️ Tecnologias Utilizadas
-
-- React
-- JavaScript (ES6+)
-- HTML5
-- CSS3
-- React Hooks
-- Vite
-
----
-
-## ⚙️ Como Executar
-
-### Clone o repositório
+Crie um banco PostgreSQL e aplique o esquema de lançamentos. Na configuração de teste já preparada neste workspace, o banco e o esquema já existem.
 
 ```bash
-https://github.com/Anthonnydev-ops/Painel-de-Controle-de-Finan-as.git
+cd Finacas
+psql "postgresql://usuario:senha@localhost:5432/meu_financeiro" -v ON_ERROR_STOP=1 -f server/schema.sql
 ```
 
-### Entre na pasta do projeto
+Para configurar uma nova instância, copie `.env.example` para `.env.local`. Preencha a URL do banco, as duas senhas de teste e um segredo aleatório para a sessão. Você pode gerar o segredo com `openssl rand -hex 32`. Mantenha essas variáveis no servidor.
 
 ```bash
-cd controle-financeiro
-```
-
-### Instale as dependências
-
-```bash
-npm install
-```
-
-### Execute o projeto
-
-```bash
+npm ci
 npm run dev
 ```
 
-### Acesse no navegador
+Abra o endereço mostrado pelo Vite. O servidor de desenvolvimento atende o front-end e a API. Para conferir o código, use `npm run build` e `npm run lint`.
 
-```text
-http://localhost:5173
-```
+## Lançamentos e perfis
 
----
+Anthonny e Wesley entram com suas credenciais de teste e acessam históricos separados. A sessão é lembrada no navegador e pode ser encerrada pelo botão **Sair**.
 
-## 📈 Exemplo de Uso
+O PostgreSQL guarda o valor em centavos, a data escolhida, o horário do registro, o tipo e os identificadores. A descrição fica no navegador em que foi digitada. Em outro navegador ou aparelho, a mesma movimentação aparece com o rótulo **Recebimento** ou **Gasto**.
 
-| Descrição | Tipo | Valor |
-|------------|--------|--------|
-| E-commerce | Entrada | R$ 25.000,00 |
-| Marketing | Saída | R$ 5.000,00 |
+Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo navegador, entre no perfil correto e escolha **Importar lançamentos antigos**. A importação envia os lançamentos ao banco e preserva os registros originais no navegador. Os lançamentos anteriores sem perfil podem ser importados pelo perfil que você escolher.
 
-Resultado:
+## Publicação
 
-```text
-Entradas: R$ 25.000,00
-Saídas:   R$ 5.000,00
-Saldo:    R$ 20.000,00
-```
+A versão 1.0 usa a branch `release/v1.0`, o projeto `meu-financeiro` na Vercel e um PostgreSQL Neon. A raiz do projeto Vercel é `Finacas`. A função em `Finacas/api` atende as rotas da API em produção. As credenciais dos perfis e o segredo de sessão são variáveis privadas de produção.
 
----
+## Funcionalidades
 
-## 🎓 Conceitos Aplicados
+- Recebimentos e gastos com descrição, valor e data selecionável (a data inicial é a do aparelho).
+- Resumo semanal e navegação entre semanas; datas calculadas pelo horário local, sem trocar o dia por UTC.
+- Histórico da semana e exclusão com confirmação.
+- Layout adaptado para telas pequenas.
 
-- Componentização com React
-- Gerenciamento de estado com Hooks
-- Manipulação de formulários
-- Renderização dinâmica de listas
-- Atualização reativa da interface
-- Responsividade
-- Organização de componentes
-
----
-
-## 👨‍💻 Autor
-
-Desenvolvido por **Anthonny José Dantas de Almeida**.
-
----
-
-## 📄 Licença
-
-Este projeto está sob a licença MIT.
+Desenvolvido por Anthonny José Dantas de Almeida.

@@ -1,30 +1,30 @@
-import { useState, useEffect } from 'react';
+import { useRef, useState } from 'react';
 
-/**
- * Hook customizado para persistir estados no localStorage do navegador
- * @param {string} key - A chave que será usada no localStorage
- * @param {any} initialValue - O valor inicial caso não exista nada salvo
- */
 export function useLocalStorage(key, initialValue) {
-  // Busca o valor inicial do localStorage ou usa o valor passado
   const [storedValue, setStoredValue] = useState(() => {
     try {
       const item = window.localStorage.getItem(key);
       return item ? JSON.parse(item) : initialValue;
     } catch (error) {
-      console.error("Erro ao ler o localStorage:", error);
+      console.error('Erro ao ler o localStorage:', error);
       return initialValue;
     }
   });
+  const latestValue = useRef(storedValue);
 
-  // Sempre que o storedValue mudar, atualiza o localStorage
-  useEffect(() => {
+  function persist(update) {
+    const nextValue = update(latestValue.current);
     try {
-      window.localStorage.setItem(key, JSON.stringify(storedValue));
+      window.localStorage.setItem(key, JSON.stringify(nextValue));
     } catch (error) {
-      console.error("Erro ao salvar no localStorage:", error);
+      console.error('Erro ao salvar no localStorage:', error);
+      return false;
     }
-  }, [key, storedValue]);
 
-  return [storedValue, setStoredValue];
+    latestValue.current = nextValue;
+    setStoredValue(nextValue);
+    return true;
+  }
+
+  return [storedValue, persist];
 }

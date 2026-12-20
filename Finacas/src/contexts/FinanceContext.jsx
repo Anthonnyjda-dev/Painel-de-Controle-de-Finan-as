@@ -1,66 +1,122 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { financeApi } from '../utils/financeApi';
 
-// 1. Criamos o contexto propriamente dito
 const FinanceContext = createContext();
+const legacyKey = 'my_finances_transactions';
 
-// 2. Criamos o Provedor (Provider) que vai envolver a nossa aplicação
-export function FinanceProvider({ children }) {
-  // Aqui usamos o nosso hook customizado! Ele começa com uma lista vazia []
-  const [transactions, setTransactions] = useLocalStorage('my_finances_transactions', []);
+function bankEntry({ id, type, amount, date }) {
+  return { id: String(id), type, amountCents: Math.round(Number(amount) * 100), date };
+}
 
-  // Função para adicionar uma nova transação (respeitando o modelo do Passo 1)
-  const addTransaction = (transaction) => {
-    // Geramos um ID único baseado no tempo atual e mantemos o resto dos dados
-    const newTransaction = {
-      ...transaction,
-      id: crypto.randomUUID(), // Função nativa do navegador para criar IDs únicos
-    };
+export function FinanceProvider({ profileId, children }) {
+  const draft = useRef(null);
+  const [entries, setEntries] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [profileBackup] = useLocalStorage(`${legacyKey}_${profileId}`, null);
+  const [legacyEntries] = useLocalStorage(legacyKey, []);
+  const [localData, setLocalData] = useLocalStorage(
+    `my_finances_descriptions_${profileId}`,
+    { descriptions: {}, imported: false },
+  );
+  const previousEntries = [...(profileBackup?.transactions ?? []), ...(
+    profileBackup?.legacyImported || !Array.isArray(legacyEntries) ? [] : legacyEntries
+  )];
+  const canImportLegacy = !localData.imported && previousEntries.length > 0;
 
-    setTransactions((prevTransactions) => [newTransaction, ...prevTransactions]);
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    financeApi('transactions', 'GET', undefined, controller.signal).then((rows) => {
+      setEntries(rows);
+      setStatus('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus('error');
+    });
+    return () => controller.abort();
+  }, [loadAttempt]);
 
-  // Função para deletar uma transação pelo ID
-  const deleteTransaction = (id) => {
-    setTransactions((prevTransactions) => 
-      prevTransactions.filter((transaction) => transaction.id !== id)
-    );
-  };
+  function retryLoad() {
+    setStatus('loading');
+    setLoadAttempt((attempt) => attempt + 1);
+  }
 
-  // --- CÁLCULOS DOS TOTAIS ---
-  // Aqui somamos tudo que é 'income' (receita)
-  const income = transactions
-    .filter((t) => t.type === 'income')
-    .reduce((acc, t) => acc + Number(t.amount), 0);
+  function rememberDescriptions(items, imported) {
+    return setLocalData((previous) => ({
+      descriptions: {
+        ...Object.fromEntries(items.map(({ id, description }) => [id, description])),
+        ...previous.descriptions,
+      },
+      imported: imported || previous.imported,
+    }));
+  }
 
-  // Aqui somamos tudo que é 'expense' (despesa)
-  const expense = transactions
-    .filter((t) => t.type === 'expense')
-    .reduce((acc, t) => acc + Number(t.amount), 0);
+  async function importLegacy() {
+    if (!canImportLegacy || !rememberDescriptions(previousEntries, false)) return false;
+    const byId = new Map();
+    for (const entry of previousEntries) {
+      const row = bankEntry(entry);
+      if (!byId.has(row.id)) byId.set(row.id, row);
+    }
+    try {
+      await financeApi('transactions', 'POST', { entries: [...byId.values()] });
+      const rows = await financeApi('transactions');
+      setEntries(rows);
+      return rememberDescriptions([], true);
+    } catch {
+      return false;
+    }
+  }
 
-  // O saldo total é a receita menos a despesa
-  const totalBalance = income - expense;
+  async function addTransaction(transaction) {
+    const fingerprint = JSON.stringify(transaction);
+    if (draft.current?.fingerprint !== fingerprint) {
+      draft.current = { fingerprint, entry: { ...transaction, id: crypto.randomUUID() } };
+    }
+    const { entry } = draft.current;
+    if (!rememberDescriptions([entry], false)) return false;
+    const row = bankEntry(entry);
+    try {
+      await financeApi('transactions', 'POST', { entries: [row] });
+      draft.current = null;
+      setEntries((previous) => [row, ...previous]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
-  // Repassamos os dados e funções para que qualquer componente possa usar
+  async function deleteTransaction(id) {
+    try {
+      await financeApi(`transactions?id=${encodeURIComponent(id)}`, 'DELETE');
+      setEntries((previous) => previous.filter((entry) => entry.id !== id));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const transactions = entries.map(({ amountCents, ...entry }) => ({
+    ...entry,
+    amount: Number(amountCents) / 100,
+    description: localData.descriptions[entry.id] ?? (entry.type === 'income' ? 'Recebimento' : 'Gasto'),
+  }));
+  const income = transactions.filter(({ type }) => type === 'income').reduce((total, { amount }) => total + amount, 0);
+  const expense = transactions.filter(({ type }) => type === 'expense').reduce((total, { amount }) => total + amount, 0);
+
   return (
     <FinanceContext.Provider value={{
-      transactions,
-      addTransaction,
-      deleteTransaction,
-      income,
-      expense,
-      totalBalance
+      transactions, addTransaction, deleteTransaction, canImportLegacy, importLegacy,
+      income, expense, totalBalance: income - expense, status, retryLoad,
     }}>
       {children}
     </FinanceContext.Provider>
   );
 }
 
-// 3. Criamos um hook customizado para facilitar o uso do contexto nos componentes
+// eslint-disable-next-line react-refresh/only-export-components
 export function useFinance() {
   const context = useContext(FinanceContext);
-  if (!context) {
-    throw new Error('useFinance deve ser usado dentro de um FinanceProvider');
-  }
+  if (!context) throw new Error('useFinance deve ser usado dentro de um FinanceProvider');
   return context;
 }
