@@ -153,7 +153,7 @@ function App() {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : registering ? 'Criar conta' : 'Entrar'}</button>
         </form>
-        <button className="theme-toggle import-button" type="button" disabled={pending || loadingSession} onClick={() => {
+        <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => {
           setRegistering(!registering);
           setError('');
           setNotice('');

@@ -49,6 +49,7 @@
 }
 
 .login-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.invite-toggle { display: block; margin: 16px auto 0; padding: 0 14px; }
 .profile-panel .save-button { justify-content: center; margin-top: 24px; }
 
 .password-field { position: relative; }
