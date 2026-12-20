@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS finance_transactions (
+    profile_id text NOT NULL,
+    id text NOT NULL,
+    type text NOT NULL CHECK (type IN ('income', 'expense')),
+    amount_cents bigint NOT NULL CHECK (amount_cents BETWEEN 1 AND 900719925474099),
+    entry_date date NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (profile_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS finance_transactions_week_idx
+    ON finance_transactions (profile_id, entry_date DESC, created_at DESC);
+
+ALTER TABLE finance_transactions
+    ADD COLUMN IF NOT EXISTS description text CHECK (char_length(description) <= 100);
+
+CREATE TABLE IF NOT EXISTS finance_users (
+    id uuid PRIMARY KEY,
+    username text UNIQUE NOT NULL,
+    name text NOT NULL,
+    password_hash text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS finance_invites (
+    token_hash text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_sessions (
+    token_hash text PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES finance_users ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_auth_limits (
+    client_key text PRIMARY KEY,
+    attempts integer NOT NULL,
+    expires_at timestamptz NOT NULL
+);
