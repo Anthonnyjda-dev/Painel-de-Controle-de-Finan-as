@@ -151,13 +151,13 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           if (typeof password !== 'string' || !password || password.length > 128) {
             return send(response, 400, { error: 'Informe sua senha atual.' });
           }
-          const confirmation = await issueEmailConfirmation(pool, { id: profile.id, email: address, password });
+          const confirmation = await issueEmailConfirmation(pool, secret, { id: profile.id, email: address, password });
           if (!confirmation) return send(response, 400, { error: 'Confira sua senha e o endereço de e-mail.' });
           const sent = await deliver(address, 'confirmation', confirmation);
           return sent ? send(response, 200, {}) : send(response, 503, { error: 'Não foi possível enviar o código. Tente novamente.' });
         }
         if (route === 'verifyemail') {
-          return await confirmEmail(pool, profile.id, code)
+          return await confirmEmail(pool, secret, profile.id, code)
             ? send(response, 200, {})
             : send(response, 400, { error: 'Código de confirmação inválido ou expirado.' });
         }
@@ -167,7 +167,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           if (!validPassword(password) || password !== passwordConfirmation) {
             return send(response, 400, { error: 'Use pelo menos 8 caracteres e confirme a mesma senha.' });
           }
-          const confirmation = !mock && await registerUser(pool, { username: user, email: address, password, invite });
+          const confirmation = !mock && await registerUser(pool, secret, { username: user, email: address, password, invite });
           if (!confirmation) return send(response, 400, { error: 'Convite inválido ou expirado, ou dados de cadastro indisponíveis.' });
           const emailSent = await deliver(address, 'confirmation', confirmation);
           return send(response, 201, { emailSent });

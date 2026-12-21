@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
@@ -21,6 +21,10 @@ export const createPool = (config) => new Pool(config.DATABASE_URL
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');
+const newConfirmationCode = () => String(randomInt(1_000_000)).padStart(6, '0');
+const confirmationHash = (secret, id, code) => createHmac('sha256', secret)
+  .update(`email-confirmation:${id}:${code}`).digest('hex');
+
 export function normalizeEmail(value) {
   if (typeof value !== 'string') return null;
   const email = value.trim().toLowerCase();
@@ -53,7 +57,7 @@ export async function createInvite(pool) {
   return token;
 }
 
-export async function registerUser(pool, { invite, username, email, password }) {
+export async function registerUser(pool, secret, { invite, username, email, password }) {
   if (typeof invite !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite)) return false;
   const hash = digest(invite);
   const { rowCount } = await pool.query(
@@ -62,7 +66,8 @@ export async function registerUser(pool, { invite, username, email, password }) 
   if (!rowCount) return false;
 
   const passwordHash = await hashPassword(password);
-  const code = newToken();
+  const id = randomUUID();
+  const code = newConfirmationCode();
   try {
     const result = await pool.query(`
       WITH redeemed AS (
@@ -71,7 +76,7 @@ export async function registerUser(pool, { invite, username, email, password }) 
       )
       INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
       SELECT $2, $3, $3, $4, $5, $6, now() + interval '30 minutes' FROM redeemed
-    `, [hash, randomUUID(), username, passwordHash, email, digest(code)]);
+    `, [hash, id, username, passwordHash, email, confirmationHash(secret, id, code)]);
     return result.rowCount === 1 ? code : null;
   } catch (error) {
     if (error.code === '23505') return false;
@@ -131,19 +136,19 @@ export async function createEmailPasswordReset(pool, email) {
   return result.rowCount === 1 ? token : null;
 }
 
-export async function issueEmailConfirmation(pool, { id, email, password }) {
+export async function issueEmailConfirmation(pool, secret, { id, email, password }) {
   const { rows: [account] } = await pool.query(
     'SELECT password_hash FROM finance_users WHERE id = $1 AND email_verified_at IS NULL', [id],
   );
   if (!await verifyPassword(password, account?.password_hash)) return null;
 
-  const code = newToken();
+  const code = newConfirmationCode();
   try {
     const result = await pool.query(`
       UPDATE finance_users
       SET email = $2, email_token_hash = $3, email_token_expires_at = now() + interval '30 minutes'
       WHERE id = $1 AND password_hash = $4 AND email_verified_at IS NULL
-    `, [id, email, digest(code), account.password_hash]);
+    `, [id, email, confirmationHash(secret, id, code), account.password_hash]);
     return result.rowCount === 1 ? code : null;
   } catch (error) {
     if (error.code === '23505') return null;
@@ -151,13 +156,17 @@ export async function issueEmailConfirmation(pool, { id, email, password }) {
   }
 }
 
-export async function confirmEmail(pool, id, code) {
-  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
+export async function confirmEmail(pool, secret, id, code) {
+  if (typeof code !== 'string') return false;
+  let tokenHash;
+  if (/^\d{6}$/.test(code)) tokenHash = confirmationHash(secret, id, code);
+  else if (/^[A-Za-z0-9_-]{43}$/.test(code)) tokenHash = digest(code);
+  else return false;
   const { rowCount } = await pool.query(`
     UPDATE finance_users
     SET email_verified_at = now(), email_token_hash = NULL, email_token_expires_at = NULL
     WHERE id = $1 AND email_verified_at IS NULL AND email_token_hash = $2 AND email_token_expires_at > now()
-  `, [id, digest(code)]);
+  `, [id, tokenHash]);
   return rowCount === 1;
 }
 
