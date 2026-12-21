@@ -4,7 +4,7 @@ import { listAccounts, operationSummary, recordOperationalEvent, supportAccount,
 import { createEmailSender } from './email.mjs';
 import {
   accountSessionSeconds, allowAuthAttempt, confirmEmail, createAccountSession, createEmailPasswordReset,
-  createPool, findAccountSession, issueEmailConfirmation, normalizeEmail, registerUser, resetPassword,
+  createPool, findAccountSession, issueEmailConfirmation, normalizeEmail, registerUser, resendEmailConfirmation, resetPassword,
   revokeAccountSession, validPassword, validUsername, verifyPassword,
 } from './accounts.mjs';
 
@@ -114,7 +114,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         return reply(400, { error: 'Requisição inválida.' });
       }
 
-      if (method === 'POST' && ['login', 'register', 'reset', 'recover', 'email', 'verifyemail'].includes(route)) {
+      if (method === 'POST' && ['login', 'register', 'reset', 'recover', 'email', 'verifyemail', 'verifyregistration', 'resendverification'].includes(route)) {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
           return reply(400, { error: 'Requisição inválida.' });
         }
@@ -137,16 +137,17 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           return reply(400, { error: 'Informe um e-mail válido.' });
         }
         const identifier = route === 'reset' ? normalizeEmail(user) || user : user;
-        if (!emailAction && ((!validUsername(user) && !(route === 'reset' && normalizeEmail(user)))
+        if (route === 'verifyregistration' && !validUsername(user)) return reply(400, { error: 'Confira o usuário.' });
+        if (!emailAction && route !== 'verifyregistration' && ((!validUsername(user) && !(route === 'reset' && normalizeEmail(user)))
           || typeof password !== 'string' || !password || password.length > 128)) {
           return reply(400, { error: 'Confira o usuário e a senha.' });
         }
-        if (!await allowAuthAttempt(pool, request, route, profile?.id || address || identifier, config.VERCEL === '1')) {
+        if (!await allowAuthAttempt(pool, request, route, profile?.id || (['register', 'recover'].includes(route) ? address : identifier), config.VERCEL === '1')) {
           response.setHeader('Retry-After', '900');
           return reply(429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
         }
 
-        if (['recover', 'email', 'register'].includes(route) && !sendEmail) {
+        if (['recover', 'email', 'register', 'resendverification'].includes(route) && !sendEmail) {
           return reply(503, { error: 'O serviço de e-mail ainda não está configurado.' });
         }
         if (route === 'recover') {
@@ -171,6 +172,15 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
             : reply(400, { error: 'Código de confirmação inválido ou expirado.' });
         }
 
+        if (route === 'verifyregistration') {
+          const { rows: [account] } = await pool.query(
+            'SELECT id FROM finance_users WHERE username = $1 AND require_email_confirmation', [user],
+          );
+          return account && await confirmEmail(pool, secret, account.id, code)
+            ? reply(200, {})
+            : reply(400, { error: 'Código de confirmação inválido ou expirado.' });
+        }
+
         const mock = profiles.find(({ name }) => name.toLowerCase() === user);
         if (route === 'register') {
           if (!validPassword(password) || password !== passwordConfirmation) {
@@ -178,7 +188,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           }
           const confirmation = !mock && await registerUser(pool, secret, { username: user, email: address, password });
           if (!confirmation) return reply(400, { error: 'Não foi possível criar a conta com esse usuário e e-mail.' });
-          const emailSent = await deliver(address, 'confirmation', confirmation);
+          const emailSent = await deliver(address, 'signup', confirmation);
           return reply(201, { emailSent });
         }
         if (route === 'reset') {
@@ -191,7 +201,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
             : reply(400, { error: 'Código de recuperação inválido ou expirado.' });
         }
 
-        if (mock && password === config[mock.passwordKey]) {
+        if (route === 'login' && mock && password === config[mock.passwordKey]) {
           const token = await new SignJWT({})
             .setProtectedHeader({ alg: 'HS256' })
             .setAudience('meu-financeiro')
@@ -208,10 +218,20 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         }
 
         const { rows: [account] } = await pool.query(
-          'SELECT id, name, password_hash, email, email_verified_at, is_admin FROM finance_users WHERE username = $1', [user],
+          'SELECT id, name, password_hash, email, email_verified_at, is_admin, require_email_confirmation FROM finance_users WHERE username = $1', [user],
         );
         if (!await verifyPassword(password, account?.password_hash)) {
           return reply(401, { error: 'Usuário ou senha incorretos.' });
+        }
+        const awaitingConfirmation = account.require_email_confirmation && !account.email_verified_at;
+        if (route === 'resendverification') {
+          const confirmation = awaitingConfirmation && await resendEmailConfirmation(pool, secret, account);
+          if (!confirmation) return reply(400, { error: 'Essa conta não aguarda confirmação de cadastro.' });
+          const sent = await deliver(account.email, 'signup', confirmation);
+          return sent ? reply(200, {}) : reply(503, { error: 'Não foi possível enviar o código. Tente novamente.' });
+        }
+        if (awaitingConfirmation) {
+          return reply(403, { code: 'email_confirmation_required', error: 'Confirme seu e-mail antes de entrar.' });
         }
         const previous = readCookie(request, accountCookieName);
         if (previous) await revokeAccountSession(pool, previous);

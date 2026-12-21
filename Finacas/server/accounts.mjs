@@ -56,8 +56,8 @@ export async function registerUser(pool, secret, { username, email, password }) 
   const id = randomUUID();
   const code = newConfirmationCode();
   const result = await pool.query(`
-    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
-    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes')
+    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at, require_email_confirmation)
+    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes', true)
     ON CONFLICT DO NOTHING
   `, [id, username, passwordHash, email, confirmationHash(secret, id, code)]);
   return result.rowCount === 1 ? code : null;
@@ -184,7 +184,8 @@ export async function createAccountSession(pool, { id, password_hash: passwordHa
   const token = newToken();
   const result = await pool.query(`
     WITH authenticated_user AS (
-      SELECT id FROM finance_users WHERE id = $2 AND password_hash = $4 FOR UPDATE
+      SELECT id FROM finance_users WHERE id = $2 AND password_hash = $4
+        AND (NOT require_email_confirmation OR email_verified_at IS NOT NULL) FOR UPDATE
     )
     INSERT INTO finance_sessions (token_hash, user_id, expires_at)
     SELECT $1, id, now() + ($3 * interval '1 second') FROM authenticated_user
@@ -197,6 +198,7 @@ export async function findAccountSession(pool, token) {
     SELECT u.id, u.name, u.email, u.email_verified_at, u.is_admin FROM finance_sessions AS s
     JOIN finance_users AS u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > now()
+      AND (NOT u.require_email_confirmation OR u.email_verified_at IS NOT NULL)
   `, [digest(token)]);
   return rows[0];
 }

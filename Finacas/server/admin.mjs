@@ -56,7 +56,7 @@ export async function operationSummary(pool) {
 
 export async function supportAccount(pool, secret, deliver, { actorId, targetId, action }) {
   const { rows: [account] } = await pool.query(`
-    SELECT id, email, email_verified_at FROM finance_users WHERE id = $1
+    SELECT id, email, email_verified_at, require_email_confirmation FROM finance_users WHERE id = $1
   `, [targetId]);
   const confirmation = action === 'resend_confirmation';
   const eligible = account?.email && (confirmation ? !account.email_verified_at : account.email_verified_at);
@@ -73,7 +73,8 @@ export async function supportAccount(pool, secret, deliver, { actorId, targetId,
       : await createEmailPasswordReset(pool, account.email, account.id);
     if (code) {
       outcome = 'mail_failed';
-      if (await deliver(account.email, confirmation ? 'confirmation' : 'reset', code)) outcome = 'completed';
+      const kind = account.require_email_confirmation ? 'signup' : 'confirmation';
+      if (await deliver(account.email, confirmation ? kind : 'reset', code)) outcome = 'completed';
     }
     return outcome;
   } finally {

@@ -69,3 +69,6 @@ CREATE TABLE IF NOT EXISTS finance_operational_counts (
     total bigint NOT NULL DEFAULT 1,
     PRIMARY KEY (day, event)
 );
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS require_email_confirmation boolean NOT NULL DEFAULT false;
