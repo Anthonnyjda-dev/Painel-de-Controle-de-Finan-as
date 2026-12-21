@@ -116,7 +116,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         } catch {
           return send(response, 400, { error: 'Requisição inválida.' });
         }
-        const { username, password, passwordConfirmation, email, invite, code } = body || {};
+        const { username, password, passwordConfirmation, email, code } = body || {};
         const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
         const address = normalizeEmail(email);
         const emailAction = ['recover', 'email', 'verifyemail'].includes(route);
@@ -167,8 +167,8 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           if (!validPassword(password) || password !== passwordConfirmation) {
             return send(response, 400, { error: 'Use pelo menos 8 caracteres e confirme a mesma senha.' });
           }
-          const confirmation = !mock && await registerUser(pool, secret, { username: user, email: address, password, invite });
-          if (!confirmation) return send(response, 400, { error: 'Convite inválido ou expirado, ou dados de cadastro indisponíveis.' });
+          const confirmation = !mock && await registerUser(pool, secret, { username: user, email: address, password });
+          if (!confirmation) return send(response, 400, { error: 'Não foi possível criar a conta com esse usuário e e-mail.' });
           const emailSent = await deliver(address, 'confirmation', confirmation);
           return send(response, 201, { emailSent });
         }
