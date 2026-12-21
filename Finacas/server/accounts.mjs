@@ -51,37 +51,16 @@ export async function verifyPassword(password, storedHash) {
   return timingSafeEqual(key, Buffer.from(hash, 'hex')) && Boolean(storedHash);
 }
 
-export async function createInvite(pool) {
-  const token = newToken();
-  await pool.query('INSERT INTO finance_invites VALUES ($1, now() + interval \'48 hours\')', [digest(token)]);
-  return token;
-}
-
-export async function registerUser(pool, secret, { invite, username, email, password }) {
-  if (typeof invite !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite)) return false;
-  const hash = digest(invite);
-  const { rowCount } = await pool.query(
-    'SELECT 1 FROM finance_invites WHERE token_hash = $1 AND expires_at > now()', [hash],
-  );
-  if (!rowCount) return false;
-
+export async function registerUser(pool, secret, { username, email, password }) {
   const passwordHash = await hashPassword(password);
   const id = randomUUID();
   const code = newConfirmationCode();
-  try {
-    const result = await pool.query(`
-      WITH redeemed AS (
-        DELETE FROM finance_invites WHERE token_hash = $1 AND expires_at > now()
-        RETURNING token_hash
-      )
-      INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
-      SELECT $2, $3, $3, $4, $5, $6, now() + interval '30 minutes' FROM redeemed
-    `, [hash, id, username, passwordHash, email, confirmationHash(secret, id, code)]);
-    return result.rowCount === 1 ? code : null;
-  } catch (error) {
-    if (error.code === '23505') return false;
-    throw error;
-  }
+  const result = await pool.query(`
+    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
+    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes')
+    ON CONFLICT DO NOTHING
+  `, [id, username, passwordHash, email, confirmationHash(secret, id, code)]);
+  return result.rowCount === 1 ? code : null;
 }
 
 export async function createPasswordReset(pool, username) {

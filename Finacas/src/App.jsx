@@ -62,7 +62,7 @@ function App() {
       } else {
         const code = accessCode.trim();
         const result = await financeApi(mode, 'POST', registering
-          ? { username, email, password, passwordConfirmation, invite: code }
+          ? { username, email, password, passwordConfirmation }
           : { username, password, code });
         setMode('login');
         if (resetting) setUsername('');
@@ -162,9 +162,9 @@ function App() {
             <label htmlFor="signup-email">E-mail</label>
             <input id="signup-email" name="email" type="email" autoComplete="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} required />
           </>}
-          {changingPassword && <>
-            <label htmlFor="access-code">{registering ? 'Código de convite' : 'Código de recuperação'}</label>
-            <input id="access-code" name="access-code" autoComplete={resetting ? 'one-time-code' : 'off'} autoCapitalize="none" spellCheck={false} value={accessCode} maxLength={50} onChange={(event) => setAccessCode(event.target.value)} required />
+          {resetting && <>
+            <label htmlFor="access-code">Código de recuperação</label>
+            <input id="access-code" name="access-code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={accessCode} maxLength={50} onChange={(event) => setAccessCode(event.target.value)} required />
           </>}
           {!recovering && <>
             <label htmlFor="username">{resetting ? 'E-mail ou nome de usuário' : 'Nome de usuário'}</label>
@@ -212,7 +212,7 @@ function App() {
         {mode === 'login' ? (
           <>
             <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('recover')}>Esqueci minha senha</button>
-            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('register')}>Tenho um convite</button>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('register')}>Criar conta</button>
           </>
         ) : (
           <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('login')}>Voltar para entrar</button>
