@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EmailConfirmation } from './components/EmailConfirmation';
 import { FinanceProvider } from './contexts/FinanceContext';
 import { financeApi } from './utils/financeApi';
 import { Dashboard } from './pages/Dashboard';
@@ -9,9 +10,16 @@ function App() {
   const [loadingSession, setLoadingSession] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [registering, setRegistering] = useState(false);
-  const [name, setName] = useState('');
-  const [invite, setInvite] = useState('');
+  const [mode, setMode] = useState('login');
+  const registering = mode === 'register';
+  const resetting = mode === 'reset';
+  const recovering = mode === 'recover';
+  const changingPassword = registering || resetting;
+  const formTitles = { login: 'Entrar', register: 'Criar conta', recover: 'Recuperar senha', reset: 'Redefinir senha' };
+  const [email, setEmail] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [confirmingEmail, setConfirmingEmail] = useState(false);
+  const [accessCode, setAccessCode] = useState('');
   const [notice, setNotice] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -36,23 +44,36 @@ function App() {
     return () => controller.abort();
   }, []);
 
-  async function signIn(event) {
+  async function submitAccessForm(event) {
     event.preventDefault();
     if (pending || loadingSession) return;
     setPending(true);
     setError('');
     setNotice('');
     try {
-      if (registering) {
-        await financeApi('register', 'POST', { username, password, name, invite: invite.trim() });
-        setRegistering(false);
-        setName('');
-        setInvite('');
-        setNotice('Conta criada. Entre com seu usuário e senha.');
-      } else {
+      if (mode === 'login') {
         setProfile(await financeApi('login', 'POST', { username, password }));
         setUsername('');
+      } else if (recovering) {
+        await financeApi('recover', 'POST', { email });
+        setUsername(email);
+        setMode('reset');
+        setNotice('Se o e-mail estiver confirmado, você receberá um código de recuperação.');
+      } else {
+        const code = accessCode.trim();
+        const result = await financeApi(mode, 'POST', registering
+          ? { username, email, password, passwordConfirmation, invite: code }
+          : { username, password, code });
+        setMode('login');
+        if (resetting) setUsername('');
+        setAccessCode('');
+        setNotice(registering
+          ? (result.emailSent
+            ? 'Conta criada. Enviamos o código de confirmação. Entre na sua conta para usá-lo.'
+            : 'Conta criada. Entre na sua conta para solicitar o reenvio da confirmação.')
+          : 'Senha redefinida. Entre com sua nova senha.');
       }
+      setPasswordConfirmation('');
       setPassword('');
       setPasswordVisible(false);
     } catch (error) {
@@ -60,6 +81,16 @@ function App() {
     } finally {
       setPending(false);
     }
+  }
+
+  function changeMode(nextMode) {
+    setMode(nextMode);
+    setError('');
+    setNotice('');
+    setPassword('');
+    setPasswordVisible(false);
+    setAccessCode('');
+    setPasswordConfirmation('');
   }
 
   async function signOut() {
@@ -86,11 +117,25 @@ function App() {
     }
   }
 
+  if (profile && confirmingEmail) {
+    return <EmailConfirmation
+      initialEmail={profile.email}
+      darkMode={darkMode}
+      onBack={() => setConfirmingEmail(false)}
+      onConfirmed={async () => {
+        const session = await financeApi('session');
+        setProfile(session);
+        setConfirmingEmail(false);
+      }}
+    />;
+  }
+
   if (profile) {
     return (
       <FinanceProvider key={profile.id} profileId={profile.id} storeDescriptions={profile.storage === 'database'}>
         <Dashboard
           profileName={profile.name}
+          onConfirmEmail={profile.storage === 'database' && !profile.emailVerified ? () => setConfirmingEmail(true) : undefined}
           storeDescriptions={profile.storage === 'database'}
           onLogout={signOut}
           sessionError={error}
@@ -108,59 +153,70 @@ function App() {
           <div className="brand"><span className="brand-icon" aria-hidden="true">$</span>Meu Financeiro</div>
           <button className="theme-toggle" type="button" aria-pressed={darkMode} onClick={toggleTheme}>Modo escuro</button>
         </div>
-        <h1 id="profile-title">{registering ? 'Criar conta' : 'Entrar'}</h1>
+        <h1 id="profile-title">{formTitles[mode]}</h1>
         {notice && <p role="status">{notice}</p>}
-        <form onSubmit={signIn}>
-          {registering && <>
-            <label htmlFor="account-name">Nome</label>
-            <input id="account-name" name="name" autoComplete="name" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} required />
-            <label htmlFor="invite">Código de convite</label>
-            <input id="invite" name="invite" autoComplete="off" autoCapitalize="none" spellCheck={false} value={invite} maxLength={50} onChange={(event) => setInvite(event.target.value)} required />
+        {recovering && <p>Informe o e-mail confirmado na sua conta.</p>}
+        {resetting && <p>Use o código recebido por e-mail ou fornecido pelo responsável pelo Meu Financeiro.</p>}
+        <form onSubmit={submitAccessForm}>
+          {(registering || recovering) && <>
+            <label htmlFor="signup-email">E-mail</label>
+            <input id="signup-email" name="email" type="email" autoComplete="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} required />
           </>}
-          <label htmlFor="username">Usuário</label>
-          <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={32} onChange={(event) => setUsername(event.target.value)} required />
-          <label htmlFor="password">Senha</label>
-          <div className="password-field">
-            <input
-              id="password"
-              name="password"
-              type={passwordVisible ? 'text' : 'password'}
-              autoComplete={registering ? 'new-password' : 'current-password'}
-              minLength={registering ? 8 : undefined}
-              maxLength={128}
-              aria-describedby={registering ? 'password-hint' : undefined}
-              autoCapitalize="none"
-              spellCheck={false}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-            <button
-              className="password-toggle"
-              type="button"
-              aria-controls="password"
-              aria-label={passwordVisible ? 'Ocultar senha' : 'Mostrar senha'}
-              onClick={() => setPasswordVisible((visible) => !visible)}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
-                <circle cx="12" cy="12" r="2.5" />
-                {passwordVisible && <path d="m3 3 18 18" />}
-              </svg>
-            </button>
-          </div>
-          {registering && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
+          {changingPassword && <>
+            <label htmlFor="access-code">{registering ? 'Código de convite' : 'Código de recuperação'}</label>
+            <input id="access-code" name="access-code" autoComplete={resetting ? 'one-time-code' : 'off'} autoCapitalize="none" spellCheck={false} value={accessCode} maxLength={50} onChange={(event) => setAccessCode(event.target.value)} required />
+          </>}
+          {!recovering && <>
+            <label htmlFor="username">{resetting ? 'E-mail ou nome de usuário' : 'Nome de usuário'}</label>
+            <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={resetting ? 254 : 32} onChange={(event) => setUsername(event.target.value)} required />
+            <label htmlFor="password">{resetting ? 'Nova senha' : 'Senha'}</label>
+            <div className="password-field">
+              <input
+                id="password"
+                name="password"
+                type={passwordVisible ? 'text' : 'password'}
+                autoComplete={changingPassword ? 'new-password' : 'current-password'}
+                minLength={changingPassword ? 8 : undefined}
+                maxLength={128}
+                aria-describedby={changingPassword ? 'password-hint' : undefined}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <button
+                className="password-toggle"
+                type="button"
+                aria-controls="password"
+                aria-label={passwordVisible ? 'Ocultar senha' : 'Mostrar senha'}
+                onClick={() => setPasswordVisible((visible) => !visible)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="2.5" />
+                  {passwordVisible && <path d="m3 3 18 18" />}
+                </svg>
+              </button>
+            </div>
+            {changingPassword && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
+            {registering && <>
+              <label htmlFor="password-confirmation">Confirmar senha</label>
+              <input id="password-confirmation" type="password" autoComplete="new-password" value={passwordConfirmation} minLength={8} maxLength={128} onChange={(event) => setPasswordConfirmation(event.target.value)} required />
+            </>}
+          </>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : registering ? 'Criar conta' : 'Entrar'}</button>
+          <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : recovering ? 'Enviar código por e-mail' : formTitles[mode]}</button>
         </form>
-        <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => {
-          setRegistering(!registering);
-          setError('');
-          setNotice('');
-          setPassword('');
-          setPasswordVisible(false);
-          setInvite('');
-        }}>{registering ? 'Voltar para entrar' : 'Tenho um convite'}</button>
+        {recovering && <button className="theme-toggle invite-toggle" type="button" disabled={pending} onClick={() => changeMode('reset')}>Já tenho um código</button>}
+        {mode === 'login' ? (
+          <>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('recover')}>Esqueci minha senha</button>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('register')}>Tenho um convite</button>
+          </>
+        ) : (
+          <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('login')}>Voltar para entrar</button>
+        )}
       </section>
     </main>
   );

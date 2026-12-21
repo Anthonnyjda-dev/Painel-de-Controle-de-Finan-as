@@ -30,7 +30,7 @@ Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo
 
 ## Contas por convite
 
-O cadastro é restrito a quem recebe um convite. Cada código é de uso único e expira em 48 horas. Na tela inicial, a pessoa escolhe **Tenho um convite**, informa nome, usuário e uma senha com pelo menos 8 caracteres. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
+O cadastro é restrito a quem recebe um convite. Cada código é de uso único e expira em 48 horas. Na tela inicial, a pessoa escolhe **Tenho um convite**, informa e-mail, nome de usuário, senha de pelo menos 8 caracteres e a confirmação da senha. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
 
 Para habilitar as contas numa instalação existente, faça backup do banco e reaplique o esquema dentro de uma transação. Use a URL do ambiente de destino, sem colocá-la no repositório.
 
@@ -46,6 +46,22 @@ node --env-file=.env.local server/invite.mjs
 ```
 
 Para emitir um convite de produção, execute o mesmo script com a variável `DATABASE_URL` de produção configurada na sessão do terminal. Compartilhe o código diretamente com a pessoa convidada e mantenha a URL do banco privada. A migração deve ser aplicada antes de publicar esta versão.
+
+### Confirmação de e-mail e recuperação de senha
+
+Configure `RESEND_API_KEY`, `EMAIL_FROM` e `APP_PUBLIC_URL` apenas no servidor. Use um remetente de um domínio verificado no Resend. A URL pública pode continuar sendo o endereço da Vercel. Para cadastro e recuperação por e-mail funcionarem em produção, configure o remetente e aplique o esquema antes do deploy.
+
+Depois de criar a conta, a pessoa recebe um código e usa **Confirmar e-mail** no painel. Quem já tem uma conta pode entrar com as credenciais atuais e, na mesma tela, vincular e confirmar seu e-mail. Se a entrega inicial falhar, a pessoa ainda pode entrar e pedir outro código.
+
+Em **Esqueci minha senha**, a pessoa informa o e-mail confirmado e recebe um código para definir a nova senha. Os códigos de confirmação e recuperação vencem em 30 minutos e são de uso único. A redefinição encerra as sessões anteriores e preserva os lançamentos.
+
+O responsável pelo banco pode continuar gerando um código de recuperação manualmente para contas sem e-mail confirmado. A partir de `Finacas`, no ambiente local:
+
+```bash
+node --env-file=.env.local server/reset-password.mjs usuario
+```
+
+Os perfis de teste continuam usando as credenciais configuradas no servidor.
 
 ## Publicação
 

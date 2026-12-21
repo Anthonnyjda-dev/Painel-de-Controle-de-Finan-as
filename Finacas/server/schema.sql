@@ -38,3 +38,15 @@ CREATE TABLE IF NOT EXISTS finance_auth_limits (
     attempts integer NOT NULL,
     expires_at timestamptz NOT NULL
 );
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS reset_token_hash text,
+    ADD COLUMN IF NOT EXISTS reset_expires_at timestamptz;
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS email text,
+    ADD COLUMN IF NOT EXISTS email_verified_at timestamptz,
+    ADD COLUMN IF NOT EXISTS email_token_hash text,
+    ADD COLUMN IF NOT EXISTS email_token_expires_at timestamptz;
+
+CREATE UNIQUE INDEX IF NOT EXISTS finance_users_email_unique ON finance_users (email);
