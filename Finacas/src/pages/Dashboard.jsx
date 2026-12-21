@@ -127,7 +127,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
           <button className="theme-toggle" type="button" onClick={onLogout}>Sair</button>
         </div>
       </header>
-      <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre as corridas e os gastos do dia. Consulte seus resultados por dia, semana ou mês.</p></section>
+      <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre seus ganhos e gastos e acompanhe suas finanças por dia, semana ou mês.</p></section>
       {onOpenAdmin && <button className="theme-toggle import-button" type="button" onClick={onOpenAdmin}>Administração</button>}
       {onConfirmEmail && <button className="theme-toggle import-button" type="button" onClick={onConfirmEmail}>Confirmar e-mail</button>}
       {sessionError && <p className="form-error" role="alert">{sessionError}</p>}
