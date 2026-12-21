@@ -56,8 +56,8 @@ export async function registerUser(pool, secret, { username, email, password }) 
   const id = randomUUID();
   const code = newConfirmationCode();
   const result = await pool.query(`
-    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at)
-    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes')
+    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at, require_email_confirmation)
+    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes', true)
     ON CONFLICT DO NOTHING
   `, [id, username, passwordHash, email, confirmationHash(secret, id, code)]);
   return result.rowCount === 1 ? code : null;
@@ -105,13 +105,13 @@ export async function resetPassword(pool, { identifier, code, password }) {
   }
 }
 
-export async function createEmailPasswordReset(pool, email) {
+export async function createEmailPasswordReset(pool, email, id = null) {
   const token = newToken();
   const result = await pool.query(`
     UPDATE finance_users
     SET reset_token_hash = $2, reset_expires_at = now() + interval '30 minutes'
-    WHERE email = $1 AND email_verified_at IS NOT NULL
-  `, [email, digest(token)]);
+    WHERE email = $1 AND email_verified_at IS NOT NULL AND ($3::uuid IS NULL OR id = $3)
+  `, [email, digest(token), id]);
   return result.rowCount === 1 ? token : null;
 }
 
@@ -133,6 +133,16 @@ export async function issueEmailConfirmation(pool, secret, { id, email, password
     if (error.code === '23505') return null;
     throw error;
   }
+}
+
+export async function resendEmailConfirmation(pool, secret, { id, email }) {
+  const code = newConfirmationCode();
+  const result = await pool.query(`
+    UPDATE finance_users
+    SET email_token_hash = $3, email_token_expires_at = now() + interval '30 minutes'
+    WHERE id = $1 AND email = $2 AND email_verified_at IS NULL
+  `, [id, email, confirmationHash(secret, id, code)]);
+  return result.rowCount === 1 ? code : null;
 }
 
 export async function confirmEmail(pool, secret, id, code) {
@@ -174,7 +184,8 @@ export async function createAccountSession(pool, { id, password_hash: passwordHa
   const token = newToken();
   const result = await pool.query(`
     WITH authenticated_user AS (
-      SELECT id FROM finance_users WHERE id = $2 AND password_hash = $4 FOR UPDATE
+      SELECT id FROM finance_users WHERE id = $2 AND password_hash = $4
+        AND (NOT require_email_confirmation OR email_verified_at IS NOT NULL) FOR UPDATE
     )
     INSERT INTO finance_sessions (token_hash, user_id, expires_at)
     SELECT $1, id, now() + ($3 * interval '1 second') FROM authenticated_user
@@ -184,9 +195,10 @@ export async function createAccountSession(pool, { id, password_hash: passwordHa
 
 export async function findAccountSession(pool, token) {
   const { rows } = await pool.query(`
-    SELECT u.id, u.name, u.email, u.email_verified_at FROM finance_sessions AS s
+    SELECT u.id, u.name, u.email, u.email_verified_at, u.is_admin FROM finance_sessions AS s
     JOIN finance_users AS u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > now()
+      AND (NOT u.require_email_confirmation OR u.email_verified_at IS NOT NULL)
   `, [digest(token)]);
   return rows[0];
 }

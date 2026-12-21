@@ -50,3 +50,25 @@ ALTER TABLE finance_users
     ADD COLUMN IF NOT EXISTS email_token_expires_at timestamptz;
 
 CREATE UNIQUE INDEX IF NOT EXISTS finance_users_email_unique ON finance_users (email);
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS finance_admin_audit (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    actor_id uuid,
+    target_id uuid NOT NULL,
+    action text NOT NULL CHECK (action IN ('grant_admin', 'revoke_admin', 'resend_confirmation', 'send_recovery')),
+    outcome text NOT NULL CHECK (outcome IN ('pending', 'completed', 'mail_failed', 'unavailable')),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS finance_operational_counts (
+    day date NOT NULL,
+    event text NOT NULL CHECK (event IN ('registration_failed', 'email_failed')),
+    total bigint NOT NULL DEFAULT 1,
+    PRIMARY KEY (day, event)
+);
+
+ALTER TABLE finance_users
+    ADD COLUMN IF NOT EXISTS require_email_confirmation boolean NOT NULL DEFAULT false;
