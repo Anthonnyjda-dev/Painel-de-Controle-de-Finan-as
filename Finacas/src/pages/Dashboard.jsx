@@ -15,6 +15,9 @@ const plusDays = (date, days) => {
   return result;
 };
 
+const monthFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+const monthStart = (date, offset = 0) => new Date(date.getFullYear(), date.getMonth() + offset, 1);
+
 function sumByType(entries, type) {
   return entries
     .filter((entry) => entry.type === type)
@@ -43,6 +46,7 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
   const [view, setView] = useState('weekly');
   const [selectedDay, setSelectedDay] = useState(localDate);
   const [selectedWeek, setSelectedWeek] = useState(() => localDate(weekStart(new Date())));
+  const [selectedMonth, setSelectedMonth] = useState(() => monthStart(new Date()));
   const [kind, setKind] = useState('income');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -60,6 +64,12 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
   const incomeCents = sumByType(weekEntries, 'income');
   const expenseCents = sumByType(weekEntries, 'expense');
   const dayEntries = view === 'daily' ? transactions.filter((entry) => entry.date === selectedDay) : [];
+  const monthKey = localDate(selectedMonth).slice(0, 7);
+  const monthEntries = view === 'monthly' ? transactions
+    .filter((entry) => entry.date.slice(0, 7) === monthKey)
+    .sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const monthIncomeCents = sumByType(monthEntries, 'income');
+  const monthExpenseCents = sumByType(monthEntries, 'expense');
   const balanceCents = incomeCents - expenseCents;
   const hasEntries = weekEntries.length > 0;
   const isCurrentWeek = startKey === localDate(weekStart(new Date()));
@@ -117,7 +127,7 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
           <button className="theme-toggle" type="button" onClick={onLogout}>Sair</button>
         </div>
       </header>
-      <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre as corridas e os gastos do dia. Acompanhe o resultado de cada semana.</p></section>
+      <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre as corridas e os gastos do dia. Consulte seus resultados por dia, semana ou mês.</p></section>
       {onConfirmEmail && <button className="theme-toggle import-button" type="button" onClick={onConfirmEmail}>Confirmar e-mail</button>}
       {sessionError && <p className="form-error" role="alert">{sessionError}</p>}
       {status === 'loading' && <p role="status">Carregando lançamentos…</p>}
@@ -136,8 +146,52 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
       <div className="period-switch" role="group" aria-label="Período do resumo">
         <button className="theme-toggle" type="button" aria-pressed={view === 'weekly'} onClick={() => setView('weekly')}>Semanal</button>
         <button className="theme-toggle" type="button" aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Diário</button>
+        <button className="theme-toggle" type="button" aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Mensal</button>
       </div>
-      {view === 'daily' ? (
+      {view === 'monthly' && (
+        <>
+          <section className="weekbar" aria-label="Selecionar mês">
+            <div>
+              <span className="eyebrow">MÊS SELECIONADO</span>
+              <strong aria-live="polite">{monthFormatter.format(selectedMonth)}</strong>
+            </div>
+            <div className="week-actions">
+              <button type="button" aria-label="Mês anterior" onClick={() => setSelectedMonth((month) => monthStart(month, -1))}>‹</button>
+              <button type="button" className="today-button" onClick={() => setSelectedMonth(monthStart(new Date()))}>Mês atual</button>
+              <button type="button" aria-label="Próximo mês" onClick={() => setSelectedMonth((month) => monthStart(month, 1))}>›</button>
+            </div>
+          </section>
+          {status === 'ready' && (
+            <>
+              <section className="overview" aria-label="Resumo do mês">
+                <div className="balance-card">
+                  <span>Saldo do mês</span>
+                  <strong>{formatCurrency((monthIncomeCents - monthExpenseCents) / 100)}</strong>
+                </div>
+                <div className="stat-card">
+                  <span>↗ Ganhos do mês</span>
+                  <strong className="green">{formatCurrency(monthIncomeCents / 100)}</strong>
+                </div>
+                <div className="stat-card">
+                  <span>↘ Gastos do mês</span>
+                  <strong className="red">{formatCurrency(monthExpenseCents / 100)}</strong>
+                </div>
+              </section>
+              <section className="panel history-panel" aria-labelledby="monthly-history-title">
+                <div className="panel-heading">
+                  <h2 id="monthly-history-title">Lançamentos do mês</h2>
+                </div>
+                {monthEntries.length ? (
+                  <ul className="entries">
+                    {monthEntries.map((entry) => <TransactionRow key={entry.id} entry={entry} />)}
+                  </ul>
+                ) : <p>Nenhum lançamento neste mês.</p>}
+              </section>
+            </>
+          )}
+        </>
+      )}
+      {view === 'daily' && (
         <section aria-label="Resumo diário">
           <div className="weekbar form-panel day-selector">
             <label htmlFor="selected-day">Data do resumo</label>
@@ -170,7 +224,8 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
             </>
           )}
         </section>
-      ) : (
+      )}
+      {view === 'weekly' && (
         <>
           <section className="weekbar" aria-label="Selecionar semana"><div><span className="eyebrow">SEMANA SELECIONADA</span><strong>{formatDate(startKey)} a {formatDate(endKey)}</strong><small>Segunda a domingo {isCurrentWeek ? '· Semana atual' : ''}</small></div><div className="week-actions"><button type="button" aria-label="Semana anterior" onClick={() => setSelectedWeek(localDate(plusDays(start, -7)))}>‹</button><button className="today-button" type="button" onClick={() => setSelectedWeek(localDate(weekStart(new Date())))}>Hoje</button><button type="button" aria-label="Próxima semana" onClick={() => setSelectedWeek(localDate(plusDays(start, 7)))}>›</button></div></section>
           <section className="overview" aria-label="Resumo da semana"><div className="balance-card"><span>Saldo da semana</span><strong>{formatCurrency(balanceCents / 100)}</strong><p>{!hasEntries ? 'Adicione um lançamento para começar.' : balanceCents < 0 ? 'Atenção: seus gastos superaram os ganhos.' : expenseCents * 10 > incomeCents * 7 ? 'Atenção: os gastos estão próximos dos ganhos.' : 'Seus ganhos estão acima dos gastos.'}</p></div><div className="stat-card"><span>↗ Ganhos</span><strong className="green">{formatCurrency(incomeCents / 100)}</strong><small>Recebimentos da semana</small></div><div className="stat-card"><span>↘ Gastos</span><strong className="red">{formatCurrency(expenseCents / 100)}</strong><small>Despesas da semana</small></div></section>
