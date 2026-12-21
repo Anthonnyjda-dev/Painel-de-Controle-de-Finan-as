@@ -41,7 +41,7 @@ function TransactionRow({ entry, children }) {
   );
 }
 
-export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLogout, sessionError, darkMode, onToggleTheme }) {
+export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescriptions, onLogout, sessionError, darkMode, onToggleTheme }) {
   const { transactions, addTransaction, deleteTransaction, canImportLegacy, importLegacy, status, retryLoad } = useFinance();
   const [view, setView] = useState('weekly');
   const [selectedDay, setSelectedDay] = useState(localDate);
@@ -128,6 +128,7 @@ export function Dashboard({ profileName, onConfirmEmail, storeDescriptions, onLo
         </div>
       </header>
       <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre as corridas e os gastos do dia. Consulte seus resultados por dia, semana ou mês.</p></section>
+      {onOpenAdmin && <button className="theme-toggle import-button" type="button" onClick={onOpenAdmin}>Administração</button>}
       {onConfirmEmail && <button className="theme-toggle import-button" type="button" onClick={onConfirmEmail}>Confirmar e-mail</button>}
       {sessionError && <p className="form-error" role="alert">{sessionError}</p>}
       {status === 'loading' && <p role="status">Carregando lançamentos…</p>}

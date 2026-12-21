@@ -55,6 +55,22 @@ node --env-file=.env.local server/reset-password.mjs usuario
 
 Os perfis de teste continuam usando as credenciais configuradas no servidor.
 
+## Administração
+
+A administração usa a mesma conta do cadastro normal, com e-mail confirmado e permissão explícita no banco. Depois do login, **Administração** abre a lista de contas, os indicadores e a auditoria. **Meu painel** volta aos lançamentos da própria conta.
+
+Antes de atualizar um banco já existente, faça um backup com `pg_dump -Fc`, confira o arquivo com `pg_restore --list` e aplique `server/schema.sql` com `psql -X -1 -v ON_ERROR_STOP=1`. A mudança acrescenta uma coluna e duas tabelas. Em caso de reversão, a aplicação anterior pode usar o mesmo banco sem descartar a auditoria. Confira que as contas e lançamentos anteriores continuam acessíveis.
+
+Para preparar a promoção, a partir de `Finacas`, consulte a conta pelo nome de usuário e e-mail exatos. Depois de conferir o UUID e o estado do e-mail, informe os três valores ao comando `grant`:
+
+```bash
+node --env-file=.env.local server/admin-account.mjs inspect USUARIO EMAIL
+node --env-file=.env.local server/admin-account.mjs grant USUARIO EMAIL UUID
+node --env-file=.env.local server/admin-account.mjs revoke USUARIO EMAIL UUID
+```
+
+O comando usa o banco do ambiente informado e audita concessões e revogações. Para produção, use a conexão de produção no servidor após a migração. O suporte envia códigos exclusivamente para o endereço já registrado e usa o fluxo de recuperação existente. Os indicadores contam rejeições de cadastro e falhas de envio dos últimos 30 dias a partir da habilitação da funcionalidade.
+
 ## Publicação
 
 O projeto `meu-financeiro` na Vercel usa `Finacas` como raiz. O PostgreSQL fica no Neon e as credenciais são variáveis privadas de produção. O GitHub Actions executa build e lint para a `dev`, as branches `release/*` e os pull requests.

@@ -1,0 +1,22 @@
+.admin-shell h1 { margin: 24px 0 16px; }
+.admin-shell .panel { margin-top: 16px; }
+.admin-shell button { padding-inline: 12px; }
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.admin-metrics dd { margin: 8px 0 0; font-size: 1.5rem; font-weight: 700; }
+.admin-list { list-style: none; padding: 0; }
+.admin-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 12px;
+  border-bottom: 1px solid #8494ac50;
+}
+.admin-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.admin-list li span { display: block; font-size: 0.875rem; margin-top: 4px; }

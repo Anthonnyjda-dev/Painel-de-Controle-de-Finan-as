@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { EmailConfirmation } from './components/EmailConfirmation';
 import { FinanceProvider } from './contexts/FinanceContext';
 import { financeApi } from './utils/financeApi';
+import { AdminPanel } from './pages/AdminPanel';
 import { Dashboard } from './pages/Dashboard';
 
 const themeKey = 'my_finances_theme';
 function App() {
   const [profile, setProfile] = useState(null);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [loadingSession, setLoadingSession] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -100,6 +102,7 @@ function App() {
     try {
       await financeApi('logout', 'POST');
       setProfile(null);
+      setAdminOpen(false);
     } catch {
       setError('Não foi possível sair. Tente novamente.');
     } finally {
@@ -115,6 +118,10 @@ function App() {
     } catch {
       // Keep the theme active for this visit when storage is unavailable.
     }
+  }
+
+  if (profile?.isAdmin && adminOpen) {
+    return <AdminPanel darkMode={darkMode} onBack={() => setAdminOpen(false)} />;
   }
 
   if (profile && confirmingEmail) {
@@ -135,6 +142,7 @@ function App() {
       <FinanceProvider key={profile.id} profileId={profile.id} storeDescriptions={profile.storage === 'database'}>
         <Dashboard
           profileName={profile.name}
+          onOpenAdmin={profile.isAdmin ? () => setAdminOpen(true) : undefined}
           onConfirmEmail={profile.storage === 'database' && !profile.emailVerified ? () => setConfirmingEmail(true) : undefined}
           storeDescriptions={profile.storage === 'database'}
           onLogout={signOut}
