@@ -1,15 +1,19 @@
+import { createHmac } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { setTimeout as delay } from 'node:timers/promises';
 import { listAccounts, operationSummary, recordOperationalEvent, supportAccount, validAccountId } from './admin.mjs';
 import { createEmailSender } from './email.mjs';
 import {
-  accountSessionSeconds, allowAuthAttempt, confirmEmail, createAccountSession, createEmailPasswordReset,
+  accountSessionSeconds, allowAuthAttempt, completeRegistration, confirmEmail, createAccountSession, createEmailPasswordReset,
   createPool, findAccountSession, issueEmailConfirmation, normalizeEmail, registerUser, resendEmailConfirmation, resetPassword,
   revokeAccountSession, validPassword, validUsername, verifyPassword,
 } from './accounts.mjs';
 
 const cookieName = 'meu_financeiro_session';
 const accountCookieName = 'meu_financeiro_account';
+const pendingCookieName = 'meu_financeiro_pending';
+const pendingAudience = 'meu-financeiro-registration';
+const pendingSeconds = 30 * 60;
 const profiles = [
   { id: 'anthonny', name: 'Anthonny', passwordKey: 'MOCK_ANTHONNY_PASSWORD' },
   { id: 'pai', name: 'Wesley', passwordKey: 'MOCK_WESLEY_PASSWORD' },
@@ -55,6 +59,42 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
   const pool = createPool(config);
   const secret = new TextEncoder().encode(config.SESSION_SECRET || '');
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${config.COOKIE_SECURE === 'true' ? '; Secure' : ''}`;
+
+  const pendingBinding = (account) => createHmac('sha256', secret)
+    .update(`registration:${account.id}:${account.password_hash}`).digest('hex');
+
+  function clearCookie(name) {
+    return `${name}=; ${cookieFlags}; Max-Age=0`;
+  }
+
+  async function setPendingRegistration(response, account) {
+    const token = await new SignJWT({ binding: pendingBinding(account) })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setAudience(pendingAudience)
+      .setSubject(account.id)
+      .setExpirationTime(`${pendingSeconds}s`)
+      .sign(secret);
+    response.setHeader('Set-Cookie', `${pendingCookieName}=${token}; ${cookieFlags}; Max-Age=${pendingSeconds}`);
+  }
+
+  async function pendingRegistration(request, account) {
+    const token = readCookie(request, pendingCookieName);
+    if (!token || !account) return false;
+    try {
+      const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], audience: pendingAudience, subject: account.id });
+      return payload.binding === pendingBinding(account);
+    } catch {
+      return false;
+    }
+  }
+
+  function setAccountCookies(response, token) {
+    response.setHeader('Set-Cookie', [
+      clearCookie(cookieName),
+      clearCookie(pendingCookieName),
+      `${accountCookieName}=${token}; ${cookieFlags}; Max-Age=${accountSessionSeconds}`,
+    ]);
+  }
 
   async function deliver(to, kind, code) {
     try {
@@ -173,12 +213,19 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         }
 
         if (route === 'verifyregistration') {
-          const { rows: [account] } = await pool.query(
-            'SELECT id FROM finance_users WHERE username = $1 AND require_email_confirmation', [user],
-          );
-          return account && await confirmEmail(pool, secret, account.id, code)
-            ? reply(200, {})
-            : reply(400, { error: 'Código de confirmação inválido ou expirado.' });
+          const { rows: [account] } = await pool.query(`
+            SELECT id, name, password_hash, email, is_admin
+            FROM finance_users WHERE username = $1 AND require_email_confirmation
+          `, [user]);
+          if (!await pendingRegistration(request, account)) {
+            return reply(401, { code: 'registration_session_required', error: 'Entre com o usuário e a senha para retomar a confirmação.' });
+          }
+          const token = await completeRegistration(pool, secret, account, code);
+          if (!token) return reply(400, { error: 'Código de confirmação inválido ou expirado.' });
+          const previous = readCookie(request, accountCookieName);
+          if (previous) await revokeAccountSession(pool, previous);
+          setAccountCookies(response, token);
+          return reply(200, publicProfile({ ...account, email_verified_at: true }));
         }
 
         const mock = profiles.find(({ name }) => name.toLowerCase() === user);
@@ -186,9 +233,10 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           if (!validPassword(password) || password !== passwordConfirmation) {
             return reply(400, { error: 'Use pelo menos 8 caracteres e confirme a mesma senha.' });
           }
-          const confirmation = !mock && await registerUser(pool, secret, { username: user, email: address, password });
-          if (!confirmation) return reply(400, { error: 'Não foi possível criar a conta com esse usuário e e-mail.' });
-          const emailSent = await deliver(address, 'signup', confirmation);
+          const account = !mock && await registerUser(pool, secret, { username: user, email: address, password });
+          if (!account) return reply(400, { error: 'Não foi possível criar a conta com esse usuário e e-mail.' });
+          await setPendingRegistration(response, account);
+          const emailSent = await deliver(address, 'signup', account.code);
           return reply(201, { emailSent });
         }
         if (route === 'reset') {
@@ -211,7 +259,8 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           const previous = readCookie(request, accountCookieName);
           if (previous) await revokeAccountSession(pool, previous);
           response.setHeader('Set-Cookie', [
-            `${accountCookieName}=; ${cookieFlags}; Max-Age=0`,
+            clearCookie(accountCookieName),
+            clearCookie(pendingCookieName),
             `${cookieName}=${token}; ${cookieFlags}; Max-Age=34560000`,
           ]);
           return reply(200, publicProfile(mock));
@@ -227,20 +276,19 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         if (route === 'resendverification') {
           const confirmation = awaitingConfirmation && await resendEmailConfirmation(pool, secret, account);
           if (!confirmation) return reply(400, { error: 'Essa conta não aguarda confirmação de cadastro.' });
+          await setPendingRegistration(response, account);
           const sent = await deliver(account.email, 'signup', confirmation);
           return sent ? reply(200, {}) : reply(503, { error: 'Não foi possível enviar o código. Tente novamente.' });
         }
         if (awaitingConfirmation) {
+          await setPendingRegistration(response, account);
           return reply(403, { code: 'email_confirmation_required', error: 'Confirme seu e-mail antes de entrar.' });
         }
         const previous = readCookie(request, accountCookieName);
         if (previous) await revokeAccountSession(pool, previous);
         const token = await createAccountSession(pool, account);
         if (!token) return reply(401, { error: 'Usuário ou senha incorretos.' });
-        response.setHeader('Set-Cookie', [
-          `${cookieName}=; ${cookieFlags}; Max-Age=0`,
-          `${accountCookieName}=${token}; ${cookieFlags}; Max-Age=${accountSessionSeconds}`,
-        ]);
+        setAccountCookies(response, token);
         return reply(200, publicProfile(account));
       }
 
@@ -248,8 +296,9 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         const token = readCookie(request, accountCookieName);
         if (token) await revokeAccountSession(pool, token);
         response.setHeader('Set-Cookie', [
-          `${cookieName}=; ${cookieFlags}; Max-Age=0`,
-          `${accountCookieName}=; ${cookieFlags}; Max-Age=0`,
+          clearCookie(cookieName),
+          clearCookie(accountCookieName),
+          clearCookie(pendingCookieName),
         ]);
         return reply(200, {});
       }

@@ -43,7 +43,7 @@ psql "$DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f server/schema.sql
 
 Configure `RESEND_API_KEY`, `EMAIL_FROM` e `APP_PUBLIC_URL` apenas no servidor. Use um remetente de um domínio verificado no Resend. A URL pública pode continuar sendo o endereço da Vercel. Para cadastro e recuperação por e-mail funcionarem em produção, configure o remetente e aplique o esquema antes do deploy.
 
-Depois de criar a conta, a pessoa recebe um código de 6 dígitos e confirma o e-mail na tela de cadastro antes do primeiro login. Se a mensagem não chegar, **Reenviar código** solicita a senha da conta e envia um novo código ao endereço cadastrado. Quem já tinha conta pode continuar entrando e confirmar o e-mail pelo painel.
+Depois de criar a conta, a pessoa recebe um código de 6 dígitos e confirma o e-mail na tela de cadastro e entra direto no painel. Se a mensagem não chegar, **Reenviar código** solicita a senha da conta e envia um novo código ao endereço cadastrado. Quem já tinha conta pode continuar entrando e confirmar o e-mail pelo painel.
 
 Em **Esqueci minha senha**, a pessoa informa o e-mail confirmado e recebe um código para definir a nova senha. Os códigos de confirmação e recuperação vencem em 30 minutos e são de uso único. A redefinição encerra as sessões anteriores e preserva os lançamentos.
 

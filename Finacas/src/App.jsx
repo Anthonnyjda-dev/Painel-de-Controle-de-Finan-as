@@ -71,13 +71,17 @@ function App() {
         await financeApi(mode, 'POST', { username, password });
         setMode('verifyregistration');
         setNotice('Enviamos um novo código para seu e-mail.');
-      } else {
-        const code = accessCode.trim();
-        await financeApi(mode, 'POST', resetting ? { username, password, code } : { username, code });
+      } else if (verifyingRegistration) {
+        setProfile(await financeApi(mode, 'POST', { username, code: accessCode.trim() }));
         setMode('login');
-        if (resetting) setUsername('');
+        setUsername('');
         setAccessCode('');
-        setNotice(resetting ? 'Senha redefinida. Entre com sua nova senha.' : 'E-mail confirmado. Agora você pode entrar.');
+      } else {
+        await financeApi(mode, 'POST', { username, password, code: accessCode.trim() });
+        setMode('login');
+        setUsername('');
+        setAccessCode('');
+        setNotice('Senha redefinida. Entre com sua nova senha.');
       }
       setPasswordConfirmation('');
       setPassword('');
@@ -85,6 +89,9 @@ function App() {
     } catch (error) {
       if (error.code === 'email_confirmation_required') {
         changeMode('verifyregistration');
+        setNotice(error.message);
+      } else if (error.code === 'registration_session_required') {
+        changeMode('login');
         setNotice(error.message);
       } else {
         setError(error instanceof SyntaxError ? 'Servidor de finanças indisponível.' : error.message);
