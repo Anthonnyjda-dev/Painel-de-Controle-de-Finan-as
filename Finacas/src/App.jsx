@@ -71,13 +71,17 @@ function App() {
         await financeApi(mode, 'POST', { username, password });
         setMode('verifyregistration');
         setNotice('Enviamos um novo código para seu e-mail.');
-      } else {
-        const code = accessCode.trim();
-        await financeApi(mode, 'POST', resetting ? { username, password, code } : { username, code });
+      } else if (verifyingRegistration) {
+        setProfile(await financeApi(mode, 'POST', { code: accessCode.trim() }));
         setMode('login');
-        if (resetting) setUsername('');
+        setUsername('');
         setAccessCode('');
-        setNotice(resetting ? 'Senha redefinida. Entre com sua nova senha.' : 'E-mail confirmado. Agora você pode entrar.');
+      } else {
+        await financeApi(mode, 'POST', { username, password, code: accessCode.trim() });
+        setMode('login');
+        setUsername('');
+        setAccessCode('');
+        setNotice('Senha redefinida. Entre com sua nova senha.');
       }
       setPasswordConfirmation('');
       setPassword('');
@@ -85,6 +89,9 @@ function App() {
     } catch (error) {
       if (error.code === 'email_confirmation_required') {
         changeMode('verifyregistration');
+        setNotice(error.message);
+      } else if (error.code === 'registration_session_required') {
+        changeMode('login');
         setNotice(error.message);
       } else {
         setError(error instanceof SyntaxError ? 'Servidor de finanças indisponível.' : error.message);
@@ -183,41 +190,39 @@ function App() {
             <label htmlFor="access-code">{verifyingRegistration ? 'Código de confirmação' : 'Código de recuperação'}</label>
             <input id="access-code" name="access-code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={accessCode} inputMode={verifyingRegistration ? 'numeric' : undefined} maxLength={verifyingRegistration ? 6 : 50} onChange={(event) => setAccessCode(event.target.value)} required />
           </>}
-          {!recovering && <>
+          {!recovering && !verifyingRegistration && <>
             <label htmlFor="username">{resetting ? 'E-mail ou nome de usuário' : 'Nome de usuário'}</label>
             <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={resetting ? 254 : 32} onChange={(event) => setUsername(event.target.value)} required />
-            {!verifyingRegistration && <>
-              <label htmlFor="password">{resetting ? 'Nova senha' : 'Senha'}</label>
-              <div className="password-field">
-                <input
-                  id="password"
-                  name="password"
-                  type={passwordVisible ? 'text' : 'password'}
-                  autoComplete={changingPassword ? 'new-password' : 'current-password'}
-                  minLength={changingPassword ? 8 : undefined}
-                  maxLength={128}
-                  aria-describedby={changingPassword ? 'password-hint' : undefined}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-                <button
-                  className="password-toggle"
-                  type="button"
-                  aria-controls="password"
-                  aria-label={passwordVisible ? 'Ocultar senha' : 'Mostrar senha'}
-                  onClick={() => setPasswordVisible((visible) => !visible)}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
-                    <circle cx="12" cy="12" r="2.5" />
-                    {passwordVisible && <path d="m3 3 18 18" />}
-                  </svg>
-                </button>
-              </div>
-            </>}
+            <label htmlFor="password">{resetting ? 'Nova senha' : 'Senha'}</label>
+            <div className="password-field">
+              <input
+                id="password"
+                name="password"
+                type={passwordVisible ? 'text' : 'password'}
+                autoComplete={changingPassword ? 'new-password' : 'current-password'}
+                minLength={changingPassword ? 8 : undefined}
+                maxLength={128}
+                aria-describedby={changingPassword ? 'password-hint' : undefined}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <button
+                className="password-toggle"
+                type="button"
+                aria-controls="password"
+                aria-label={passwordVisible ? 'Ocultar senha' : 'Mostrar senha'}
+                onClick={() => setPasswordVisible((visible) => !visible)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="2.5" />
+                  {passwordVisible && <path d="m3 3 18 18" />}
+                </svg>
+              </button>
+            </div>
             {changingPassword && <small id="password-hint">Use pelo menos 8 caracteres.</small>}
             {registering && <>
               <label htmlFor="password-confirmation">Confirmar senha</label>
