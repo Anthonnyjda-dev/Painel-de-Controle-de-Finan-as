@@ -77,15 +77,21 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
     response.setHeader('Set-Cookie', `${pendingCookieName}=${token}; ${cookieFlags}; Max-Age=${pendingSeconds}`);
   }
 
-  async function pendingRegistration(request, account) {
+  async function pendingRegistration(request) {
     const token = readCookie(request, pendingCookieName);
-    if (!token || !account) return false;
+    if (!token) return null;
+    let payload;
     try {
-      const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], audience: pendingAudience, subject: account.id });
-      return payload.binding === pendingBinding(account);
+      ({ payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], audience: pendingAudience }));
     } catch {
-      return false;
+      return null;
     }
+    if (!validAccountId(payload.sub)) return null;
+    const { rows: [account] } = await pool.query(`
+      SELECT id, name, password_hash, email, is_admin
+      FROM finance_users WHERE id = $1 AND require_email_confirmation
+    `, [payload.sub]);
+    return account && payload.binding === pendingBinding(account) ? account : null;
   }
 
   function setAccountCookies(response, token) {
@@ -165,6 +171,23 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         } catch {
           return reply(400, { error: 'Requisição inválida.' });
         }
+        if (route === 'verifyregistration') {
+          const account = await pendingRegistration(request);
+          if (!account) {
+            return reply(401, { code: 'registration_session_required', error: 'Entre com o usuário e a senha para retomar a confirmação.' });
+          }
+          if (!await allowAuthAttempt(pool, request, route, account.id, config.VERCEL === '1')) {
+            response.setHeader('Retry-After', '900');
+            return reply(429, { error: 'Muitas tentativas. Aguarde alguns minutos.' });
+          }
+          const token = await completeRegistration(pool, secret, account, body?.code);
+          if (!token) return reply(400, { error: 'Código de confirmação inválido ou expirado.' });
+          const previous = readCookie(request, accountCookieName);
+          if (previous) await revokeAccountSession(pool, previous);
+          setAccountCookies(response, token);
+          return reply(200, publicProfile({ ...account, email_verified_at: true }));
+        }
+
         const { username, password, passwordConfirmation, email, code } = body || {};
         const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
         const address = normalizeEmail(email);
@@ -177,8 +200,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           return reply(400, { error: 'Informe um e-mail válido.' });
         }
         const identifier = route === 'reset' ? normalizeEmail(user) || user : user;
-        if (route === 'verifyregistration' && !validUsername(user)) return reply(400, { error: 'Confira o usuário.' });
-        if (!emailAction && route !== 'verifyregistration' && ((!validUsername(user) && !(route === 'reset' && normalizeEmail(user)))
+        if (!emailAction && ((!validUsername(user) && !(route === 'reset' && normalizeEmail(user)))
           || typeof password !== 'string' || !password || password.length > 128)) {
           return reply(400, { error: 'Confira o usuário e a senha.' });
         }
@@ -210,22 +232,6 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
           return await confirmEmail(pool, secret, profile.id, code)
             ? reply(200, {})
             : reply(400, { error: 'Código de confirmação inválido ou expirado.' });
-        }
-
-        if (route === 'verifyregistration') {
-          const { rows: [account] } = await pool.query(`
-            SELECT id, name, password_hash, email, is_admin
-            FROM finance_users WHERE username = $1 AND require_email_confirmation
-          `, [user]);
-          if (!await pendingRegistration(request, account)) {
-            return reply(401, { code: 'registration_session_required', error: 'Entre com o usuário e a senha para retomar a confirmação.' });
-          }
-          const token = await completeRegistration(pool, secret, account, code);
-          if (!token) return reply(400, { error: 'Código de confirmação inválido ou expirado.' });
-          const previous = readCookie(request, accountCookieName);
-          if (previous) await revokeAccountSession(pool, previous);
-          setAccountCookies(response, token);
-          return reply(200, publicProfile({ ...account, email_verified_at: true }));
         }
 
         const mock = profiles.find(({ name }) => name.toLowerCase() === user);
