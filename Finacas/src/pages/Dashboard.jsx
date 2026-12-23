@@ -1,19 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useFinance } from '../contexts/FinanceContext';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, localDate, plusDays, weekStart } from '../utils/formatters';
 import './Dashboard.css';
-
-const localDate = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const weekStart = (date) => {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  start.setDate(start.getDate() - (start.getDay() + 6) % 7);
-  return start;
-};
-const plusDays = (date, days) => {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-};
 
 const monthFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
 const monthStart = (date, offset = 0) => new Date(date.getFullYear(), date.getMonth() + offset, 1);
@@ -52,6 +40,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(localDate);
   const [error, setError] = useState('');
+  const [reportStatus, setReportStatus] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [importMessage, setImportMessage] = useState('');
   const [pending, setPending] = useState(false);
@@ -73,6 +62,18 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
   const balanceCents = incomeCents - expenseCents;
   const hasEntries = weekEntries.length > 0;
   const isCurrentWeek = startKey === localDate(weekStart(new Date()));
+
+  async function downloadMonthlyReport() {
+    if (status !== 'ready' || reportStatus === 'loading') return;
+    setReportStatus('loading');
+    try {
+      const { saveMonthlyReport } = await import('../utils/monthlyReport.js');
+      await saveMonthlyReport({ profileName, selectedMonth, entries: monthEntries });
+      setReportStatus('');
+    } catch {
+      setReportStatus('error');
+    }
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -178,6 +179,11 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
                   <strong className="red">{formatCurrency(monthExpenseCents / 100)}</strong>
                 </div>
               </section>
+              <button className="theme-toggle import-button" type="button"
+                disabled={reportStatus === 'loading'} onClick={downloadMonthlyReport}>
+                {reportStatus === 'loading' ? 'Gerando relatório…' : 'Baixar relatório em PDF'}
+              </button>
+              {reportStatus === 'error' && <p className="form-error" role="alert">Não foi possível gerar o relatório. Tente novamente.</p>}
               <section className="panel history-panel" aria-labelledby="monthly-history-title">
                 <div className="panel-heading">
                   <h2 id="monthly-history-title">Lançamentos do mês</h2>
