@@ -60,7 +60,7 @@ export async function registerUser(pool, secret, { username, email, password }) 
     VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes', true)
     ON CONFLICT DO NOTHING
   `, [id, username, passwordHash, email, confirmationHash(secret, id, code)]);
-  return result.rowCount === 1 ? code : null;
+  return result.rowCount === 1 ? { id, password_hash: passwordHash, code } : null;
 }
 
 export async function createPasswordReset(pool, username) {
@@ -191,6 +191,30 @@ export async function createAccountSession(pool, { id, password_hash: passwordHa
     SELECT $1, id, now() + ($3 * interval '1 second') FROM authenticated_user
   `, [digest(token), id, accountSessionSeconds, passwordHash]);
   return result.rowCount === 1 ? token : null;
+}
+
+export async function completeRegistration(pool, secret, account, code) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query(`
+      SELECT id FROM finance_users WHERE id = $1 AND password_hash = $2
+        AND require_email_confirmation AND email_verified_at IS NULL FOR UPDATE
+    `, [account.id, account.password_hash]);
+    if (!locked.rowCount || !await confirmEmail(client, secret, account.id, code)) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const token = await createAccountSession(client, account);
+    if (!token) throw new Error('Não foi possível criar a sessão da conta confirmada.');
+    await client.query('COMMIT');
+    return token;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function findAccountSession(pool, token) {

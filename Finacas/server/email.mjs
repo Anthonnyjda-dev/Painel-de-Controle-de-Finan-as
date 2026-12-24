@@ -25,7 +25,7 @@ export function createEmailSender(config) {
     const confirmation = kind !== 'reset';
     const subject = confirmation ? 'Confirme seu e-mail no Meu Financeiro' : 'Redefina sua senha do Meu Financeiro';
     const instructions = kind === 'signup'
-      ? 'Seu cadastro foi registrado. Na tela de confirmação do Meu Financeiro, informe o código de 6 dígitos abaixo antes de entrar. Ele vale por 30 minutos.'
+      ? 'Seu cadastro foi registrado. Na tela de confirmação do Meu Financeiro, informe o código de 6 dígitos abaixo para abrir seu painel. Ele vale por 30 minutos.'
       : confirmation
       ? 'Seu cadastro foi registrado. Entre na sua conta, abra Confirmar e-mail e informe o código de 6 dígitos abaixo. Ele vale por 30 minutos.'
       : 'Abra Esqueci minha senha e depois Já tenho um código. Informe seu e-mail, o código abaixo e a nova senha. O código vale por 30 minutos.';

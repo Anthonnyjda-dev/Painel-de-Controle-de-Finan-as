@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node server/start-local-postgres.mjs",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
@@ -12,6 +13,8 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.3.0",
     "jose": "^6.3.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "nodemailer": "^10.6.8",
     "pg": "^8.23.1",
     "react": "^19.2.6",
