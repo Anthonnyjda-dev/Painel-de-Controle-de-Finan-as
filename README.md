@@ -28,6 +28,10 @@ O PostgreSQL guarda o valor em centavos, a data escolhida, o horário do registr
 
 Se você já usava o painel antes do PostgreSQL, abra o mesmo endereço no mesmo navegador, entre no perfil correto e escolha **Importar lançamentos antigos**. A importação envia os lançamentos ao banco e preserva os registros originais no navegador. Os lançamentos anteriores sem perfil podem ser importados pelo perfil que você escolher.
 
+### Inicialização automática do banco local
+
+Ao executar `npm run dev`, o projeto inicia o PostgreSQL se `PGHOST` apontar para `Finacas/postgres.local`. O comando usa o banco existente em `Finacas/postgres.local/data` e requer `pg_ctl` e `pg_isready` disponíveis no terminal. Para conexões externas, configure o banco normalmente no arquivo de ambiente.
+
 ## Criação de contas
 
 Na tela inicial, qualquer pessoa pode escolher **Criar conta** e informar e-mail, nome de usuário, senha de pelo menos 8 caracteres e a confirmação da senha. As contas novas guardam também as descrições no PostgreSQL, disponíveis no mesmo perfil em outros aparelhos. Anthonny e Wesley continuam usando as credenciais de teste e as descrições locais.
