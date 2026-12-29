@@ -7,19 +7,19 @@ function confirmationEmail(url, instructions, code) {
   const logo = new URL('app-icon-192.png', url);
   return `<!doctype html>
 <html lang="pt-BR">
-<body style="margin:0;padding:24px 12px;background:#f5f7fb;color:#152238;font-family:Arial,sans-serif">
+<body style="margin:0;padding:24px 12px;background:#faf8f0;color:#003f40;font-family:Arial,sans-serif">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e7ebf2;border-radius:16px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #dce9e2;border-radius:16px">
         <tr><td style="padding:24px">
           <img src="${escapeHtml(logo.href)}" width="52" height="52" alt="Meu Financeiro" style="display:block;border-radius:10px">
           <h1 style="font-size:22px;margin:18px 0 12px">Confirme seu e-mail</h1>
           <p style="font-size:15px;line-height:1.5;margin:0 0 18px">${escapeHtml(instructions)}</p>
           <p style="font-size:13px;margin:0 0 6px">Código de verificação</p>
-          <p style="margin:0;padding:14px;background:#eef2ff;border:1px solid #dce3ed;border-radius:8px;color:#233fb5;text-align:center;font:700 30px monospace;user-select:all">${escapeHtml(code)}</p>
-          <p style="font-size:13px;line-height:1.5;color:#55647b;margin:8px 0 18px">Selecione o código acima, copie e cole na tela de confirmação.</p>
-          <a href="${escapeHtml(url.href)}" style="color:#2448d9;font-size:14px;font-weight:bold">Abrir Meu Financeiro</a>
-          <p style="font-size:12px;color:#55647b;margin:20px 0 0">Se você não solicitou este e-mail, ignore esta mensagem.</p>
+          <p style="margin:0;padding:14px;background:#daf9ec;border:1px solid #c4d9d1;border-radius:8px;color:#003f40;text-align:center;font:700 30px monospace;user-select:all">${escapeHtml(code)}</p>
+          <p style="font-size:13px;line-height:1.5;color:#496861;margin:8px 0 18px">Selecione o código acima, copie e cole na tela de confirmação.</p>
+          <a href="${escapeHtml(url.href)}" style="color:#005950;font-size:14px;font-weight:bold">Abrir Meu Financeiro</a>
+          <p style="font-size:12px;color:#496861;margin:20px 0 0">Se você não solicitou este e-mail, ignore esta mensagem.</p>
         </td></tr>
       </table>
     </td></tr>

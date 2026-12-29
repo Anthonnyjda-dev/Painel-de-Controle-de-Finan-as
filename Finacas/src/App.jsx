@@ -1,3 +1,4 @@
+import { Brand } from './components/Brand';
 import { useEffect, useState } from 'react';
 import { EmailConfirmation } from './components/EmailConfirmation';
 import { FinanceProvider } from './contexts/FinanceContext';
@@ -174,7 +175,7 @@ function App() {
     <main className="dashboard profile-screen" data-theme={darkMode ? 'dark' : 'light'}>
       <section className="panel form-panel profile-panel" aria-labelledby="profile-title">
         <div className="login-header">
-          <div className="brand"><span className="brand-icon" aria-hidden="true">$</span>Meu Financeiro</div>
+          <Brand />
           <button className="theme-toggle" type="button" aria-pressed={darkMode} onClick={toggleTheme}>Modo escuro</button>
         </div>
         <h1 id="profile-title">{formTitles[mode]}</h1>

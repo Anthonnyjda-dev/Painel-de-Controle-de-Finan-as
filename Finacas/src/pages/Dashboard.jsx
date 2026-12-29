@@ -1,6 +1,8 @@
+import { Brand } from '../components/Brand';
 import { useMemo, useState } from 'react';
 import { useFinance } from '../contexts/FinanceContext';
 import { formatCurrency, formatDate, localDate, plusDays, weekStart } from '../utils/formatters';
+import { summarizeMonth } from '../utils/monthSummary';
 import './Dashboard.css';
 
 const monthFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
@@ -26,6 +28,40 @@ function TransactionRow({ entry, children }) {
       </strong>
       {children}
     </li>
+  );
+}
+
+const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+
+function ExpenseBreakdown({ month }) {
+  return (
+    <section className="panel breakdown" aria-labelledby="breakdown-title">
+      <h2 id="breakdown-title">Para onde foi meu dinheiro?</h2>
+      <p>Toque em uma categoria para ver os gastos. A classificação usa a descrição de cada lançamento.</p>
+      {month.categories.map(([category, cents]) => {
+        const share = cents / month.totals.expense;
+        return (
+          <details key={category}>
+            <summary>
+              <span>{category} · {percent.format(share)}</span>
+              <strong>{formatCurrency(cents / 100)}</strong>
+              <span className="track" aria-hidden="true"><span style={{ width: `${share * 100}%` }} /></span>
+            </summary>
+            <ul className="entries">
+              {month.expenses.filter(item => item.category === category).map((item, index) => (
+                <li key={index}>
+                  <div className="entry-info">
+                    <strong>{item.description || 'Sem descrição'}</strong>
+                    <small>{formatDate(item.date)}</small>
+                  </div>
+                  <strong className="red">{formatCurrency(item.cents / 100)}</strong>
+                </li>
+              ))}
+            </ul>
+          </details>
+        );
+      })}
+    </section>
   );
 }
 
@@ -57,8 +93,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
   const monthEntries = view === 'monthly' ? transactions
     .filter((entry) => entry.date.slice(0, 7) === monthKey)
     .sort((a, b) => b.date.localeCompare(a.date)) : [];
-  const monthIncomeCents = sumByType(monthEntries, 'income');
-  const monthExpenseCents = sumByType(monthEntries, 'expense');
+  const month = view === 'monthly' ? summarizeMonth(selectedMonth, monthEntries) : null;
   const balanceCents = incomeCents - expenseCents;
   const hasEntries = weekEntries.length > 0;
   const isCurrentWeek = startKey === localDate(weekStart(new Date()));
@@ -122,7 +157,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
   return <main className="dashboard" data-theme={darkMode ? 'dark' : 'light'}>
     <div className="shell">
       <header className="topbar">
-        <div className="brand"><span className="brand-icon" aria-hidden="true">$</span><span>Meu Financeiro</span></div>
+        <Brand />
         <div className="profile-actions">
           <button className="theme-toggle" type="button" aria-pressed={darkMode} onClick={onToggleTheme}>Modo escuro</button>
           <button className="theme-toggle" type="button" onClick={onLogout}>Sair</button>
@@ -168,17 +203,18 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
               <section className="overview" aria-label="Resumo do mês">
                 <div className="balance-card">
                   <span>Saldo do mês</span>
-                  <strong>{formatCurrency((monthIncomeCents - monthExpenseCents) / 100)}</strong>
+                  <strong>{formatCurrency((month.totals.income - month.totals.expense) / 100)}</strong>
                 </div>
                 <div className="stat-card">
                   <span>↗ Ganhos do mês</span>
-                  <strong className="green">{formatCurrency(monthIncomeCents / 100)}</strong>
+                  <strong className="green">{formatCurrency(month.totals.income / 100)}</strong>
                 </div>
                 <div className="stat-card">
                   <span>↘ Gastos do mês</span>
-                  <strong className="red">{formatCurrency(monthExpenseCents / 100)}</strong>
+                  <strong className="red">{formatCurrency(month.totals.expense / 100)}</strong>
                 </div>
               </section>
+              {month.totals.expense > 0 && <ExpenseBreakdown key={monthKey} month={month} />}
               <button className="theme-toggle import-button" type="button"
                 disabled={reportStatus === 'loading'} onClick={downloadMonthlyReport}>
                 {reportStatus === 'loading' ? 'Gerando relatório…' : 'Baixar relatório em PDF'}

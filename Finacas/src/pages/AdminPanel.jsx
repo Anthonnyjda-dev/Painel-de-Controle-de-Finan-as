@@ -1,3 +1,4 @@
+import { Brand } from '../components/Brand';
 import { useEffect, useState } from 'react';
 import { financeApi } from '../utils/financeApi';
 import './AdminPanel.css';
@@ -63,7 +64,7 @@ export function AdminPanel({ darkMode, onBack }) {
     <main className="dashboard" data-theme={darkMode ? 'dark' : 'light'}>
       <div className="shell admin-shell">
         <header className="topbar">
-          <span className="brand">Meu Financeiro</span>
+          <Brand />
           <button className="theme-toggle" type="button" onClick={onBack}>Meu painel</button>
         </header>
         <h1>Administração</h1>

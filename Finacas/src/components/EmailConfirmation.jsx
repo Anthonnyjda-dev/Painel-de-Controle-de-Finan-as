@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import { useState } from 'react';
 import { financeApi } from '../utils/financeApi';
 
@@ -34,6 +35,7 @@ export function EmailConfirmation({ initialEmail, darkMode, onBack, onConfirmed 
   return (
     <main className="dashboard profile-screen" data-theme={darkMode ? 'dark' : 'light'}>
       <section className="panel form-panel profile-panel" aria-labelledby="email-title">
+        <Brand />
         <h1 id="email-title">Confirmar e-mail</h1>
         <form onSubmit={(event) => submit(event, 'verifyemail')}>
           <label htmlFor="email-confirmation-code">Código recebido</label>
