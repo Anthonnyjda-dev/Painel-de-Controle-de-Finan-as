@@ -1,3 +1,6 @@
+import { ProfileEditor } from '../components/ProfileEditor';
+import { Avatar } from '../components/Avatar';
+import { PeriodNav } from '../components/PeriodNav';
 import { Brand } from '../components/Brand';
 import { useMemo, useState } from 'react';
 import { useFinance } from '../contexts/FinanceContext';
@@ -34,18 +37,31 @@ function TransactionRow({ entry, children }) {
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
 
 function ExpenseBreakdown({ month }) {
+  const colors = ['#25967c', '#ef9853', '#7387d5', '#c56787', '#b39444', '#48a8c6', '#9672bc', '#89948e'];
+  let offset = 0;
+  const slices = [];
+  for (const [index, [, cents]] of month.categories.entries()) {
+    const start = offset;
+    offset += cents / month.totals.expense * 100;
+    slices.push(colors[index] + " " + start + "% " + offset + "%");
+  }
   return (
     <section className="panel breakdown" aria-labelledby="breakdown-title">
       <h2 id="breakdown-title">Para onde foi meu dinheiro?</h2>
       <p>Toque em uma categoria para ver os gastos. A classificação usa a descrição de cada lançamento.</p>
-      {month.categories.map(([category, cents]) => {
+      <div className="chart-layout">
+      <div className="donut" style={{ background: 'conic-gradient(' + slices.join(',') + ')' }} aria-hidden="true">
+        <div>Gastos do mês<strong>{formatCurrency(month.totals.expense / 100)}</strong></div>
+      </div>
+      <div>
+      {month.categories.map(([category, cents], index) => {
         const share = cents / month.totals.expense;
         return (
           <details key={category}>
             <summary>
-              <span>{category} · {percent.format(share)}</span>
+              <span><i style={{ background: colors[index] }} />{category}</span><small>{percent.format(share)}</small>
               <strong>{formatCurrency(cents / 100)}</strong>
-              <span className="track" aria-hidden="true"><span style={{ width: `${share * 100}%` }} /></span>
+
             </summary>
             <ul className="entries">
               {month.expenses.filter(item => item.category === category).map((item, index) => (
@@ -61,13 +77,14 @@ function ExpenseBreakdown({ month }) {
           </details>
         );
       })}
+      </div></div>
     </section>
   );
 }
 
-export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescriptions, onLogout, sessionError, darkMode, onToggleTheme }) {
+export function Dashboard({ profileName, profile, onUpdateProfile, onOpenAdmin, onConfirmEmail, storeDescriptions, onLogout, sessionError, darkMode, onToggleTheme }) {
   const { transactions, addTransaction, deleteTransaction, canImportLegacy, importLegacy, status, retryLoad } = useFinance();
-  const [view, setView] = useState('weekly');
+  const [view, setView] = useState('daily');
   const [selectedDay, setSelectedDay] = useState(localDate);
   const [selectedWeek, setSelectedWeek] = useState(() => localDate(weekStart(new Date())));
   const [selectedMonth, setSelectedMonth] = useState(() => monthStart(new Date()));
@@ -133,6 +150,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
     }
 
     setSelectedWeek(localDate(weekStart(new Date(`${date}T12:00:00`))));
+    setSelectedDay(date);
     setDescription('');
     setAmount('');
     setError('');
@@ -154,6 +172,8 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
     setHistoryError(deleted ? '' : 'Não foi possível excluir o lançamento. Tente novamente.');
   }
 
+  const quickEntry = <section className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">REGISTRO RÁPIDO</span><h2>Novo lançamento</h2></div></div><div className="kind-switch" role="group" aria-label="Tipo do lançamento"><button className={kind === 'income' ? 'active income' : ''} type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>＋ Recebimento</button><button className={kind === 'expense' ? 'active expense' : ''} type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>− Gasto</button></div><form onSubmit={save}><label htmlFor="description">Descrição</label><input id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={kind === 'income' ? 'Ex.: Corridas do dia' : 'Ex.: Combustível'} maxLength={100} required /><div className="input-row"><div><label htmlFor="amount">Valor (R$)</label><input id="amount" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" required /></div><div><label htmlFor="date">Data</label><input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="save-button" type="submit" disabled={!canEdit}>Salvar {kind === 'income' ? 'recebimento' : 'gasto'} <span>→</span></button></form></section>;
+
   return <main className="dashboard" data-theme={darkMode ? 'dark' : 'light'}>
     <div className="shell">
       <header className="topbar">
@@ -163,7 +183,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
           <button className="theme-toggle" type="button" onClick={onLogout}>Sair</button>
         </div>
       </header>
-      <section className="intro"><p className="eyebrow">PAINEL FINANCEIRO</p><h1>Olá, {profileName}</h1><p>Registre seus ganhos e gastos e acompanhe suas finanças por dia, semana ou mês.</p></section>
+      <section className="intro"><Avatar name={profile.username || profileName} photo={profile.avatar} /><div><h1>Olá, {profileName}</h1>{storeDescriptions && <ProfileEditor profile={profile} onUpdate={onUpdateProfile} />}</div></section>
       {onOpenAdmin && <button className="theme-toggle import-button" type="button" onClick={onOpenAdmin}>Administração</button>}
       {onConfirmEmail && <button className="theme-toggle import-button" type="button" onClick={onConfirmEmail}>Confirmar e-mail</button>}
       {sessionError && <p className="form-error" role="alert">{sessionError}</p>}
@@ -180,11 +200,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
         </button>
       )}
       {importMessage && <p role="status">{importMessage}</p>}
-      <div className="period-switch" role="group" aria-label="Período do resumo">
-        <button className="theme-toggle" type="button" aria-pressed={view === 'weekly'} onClick={() => setView('weekly')}>Semanal</button>
-        <button className="theme-toggle" type="button" aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Diário</button>
-        <button className="theme-toggle" type="button" aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Mensal</button>
-      </div>
+      <PeriodNav view={view} select={setView} />
       {view === 'monthly' && (
         <>
           <section className="weekbar" aria-label="Selecionar mês">
@@ -238,11 +254,15 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
         <section aria-label="Resumo diário">
           <div className="weekbar form-panel day-selector">
             <label htmlFor="selected-day">Data do resumo</label>
-            <input id="selected-day" type="date" value={selectedDay} onChange={(event) => setSelectedDay(event.target.value)} />
+            <input id="selected-day" type="date" value={selectedDay} onChange={(event) => { setSelectedDay(event.target.value); if (event.target.value) setDate(event.target.value); }} />
           </div>
           {selectedDay && status === 'ready' && (
             <>
-              <div className="overview daily-overview">
+              <div className="overview">
+                <div className="balance-card">
+                  <span>Saldo do dia</span>
+                  <strong>{formatCurrency((sumByType(dayEntries, 'income') - sumByType(dayEntries, 'expense')) / 100)}</strong>
+                </div>
                 <div className="stat-card">
                   <span>↗ Ganhos do dia</span>
                   <strong className="green">{formatCurrency(sumByType(dayEntries, 'income') / 100)}</strong>
@@ -252,6 +272,8 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
                   <strong className="red">{formatCurrency(sumByType(dayEntries, 'expense') / 100)}</strong>
                 </div>
               </div>
+              <div className="content-grid">
+              {quickEntry}
               <section className="panel history-panel" aria-labelledby="daily-history-title">
                 <div className="panel-heading">
                   <h2 id="daily-history-title">Lançamentos do dia</h2>
@@ -264,6 +286,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
                   </ul>
                 )}
               </section>
+              </div>
             </>
           )}
         </section>
@@ -272,7 +295,7 @@ export function Dashboard({ profileName, onOpenAdmin, onConfirmEmail, storeDescr
         <>
           <section className="weekbar" aria-label="Selecionar semana"><div><span className="eyebrow">SEMANA SELECIONADA</span><strong>{formatDate(startKey)} a {formatDate(endKey)}</strong><small>Segunda a domingo {isCurrentWeek ? '· Semana atual' : ''}</small></div><div className="week-actions"><button type="button" aria-label="Semana anterior" onClick={() => setSelectedWeek(localDate(plusDays(start, -7)))}>‹</button><button className="today-button" type="button" onClick={() => setSelectedWeek(localDate(weekStart(new Date())))}>Hoje</button><button type="button" aria-label="Próxima semana" onClick={() => setSelectedWeek(localDate(plusDays(start, 7)))}>›</button></div></section>
           <section className="overview" aria-label="Resumo da semana"><div className="balance-card"><span>Saldo da semana</span><strong>{formatCurrency(balanceCents / 100)}</strong><p>{!hasEntries ? 'Adicione um lançamento para começar.' : balanceCents < 0 ? 'Atenção: seus gastos superaram os ganhos.' : expenseCents * 10 > incomeCents * 7 ? 'Atenção: os gastos estão próximos dos ganhos.' : 'Seus ganhos estão acima dos gastos.'}</p></div><div className="stat-card"><span>↗ Ganhos</span><strong className="green">{formatCurrency(incomeCents / 100)}</strong><small>Recebimentos da semana</small></div><div className="stat-card"><span>↘ Gastos</span><strong className="red">{formatCurrency(expenseCents / 100)}</strong><small>Despesas da semana</small></div></section>
-          <div className="content-grid"><section className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">REGISTRO RÁPIDO</span><h2>Novo lançamento</h2></div></div><div className="kind-switch" role="group" aria-label="Tipo do lançamento"><button className={kind === 'income' ? 'active income' : ''} type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>＋ Recebimento</button><button className={kind === 'expense' ? 'active expense' : ''} type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>− Gasto</button></div><form onSubmit={save}><label htmlFor="description">Descrição</label><input id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={kind === 'income' ? 'Ex.: Corridas do dia' : 'Ex.: Combustível'} maxLength={100} required /><div className="input-row"><div><label htmlFor="amount">Valor (R$)</label><input id="amount" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" required /></div><div><label htmlFor="date">Data</label><input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="save-button" type="submit" disabled={!canEdit}>Salvar {kind === 'income' ? 'recebimento' : 'gasto'} <span>→</span></button></form></section>
+          <div className="content-grid">{quickEntry}
           <section className="panel history-panel"><div className="panel-heading"><div><span className="eyebrow">MOVIMENTAÇÕES</span><h2>Histórico da semana</h2></div><span className="count">{weekEntries.length} registros</span></div>{historyError && <p className="form-error" role="alert">{historyError}</p>}{!hasEntries ? <div className="empty"><span>▤</span><h3>Nenhum lançamento nesta semana</h3><p>Seus recebimentos e gastos aparecerão aqui.</p></div> : <ul className="entries">{weekEntries.map((entry) => <TransactionRow key={entry.id} entry={entry}><button type="button" className="delete" aria-label={`Excluir ${entry.description}`} title="Excluir lançamento" onClick={() => removeEntry(entry)} disabled={!canEdit}>×</button></TransactionRow>)}</ul>}</section></div>
         </>
       )}

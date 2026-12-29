@@ -72,3 +72,7 @@ CREATE TABLE IF NOT EXISTS finance_operational_counts (
 
 ALTER TABLE finance_users
     ADD COLUMN IF NOT EXISTS require_email_confirmation boolean NOT NULL DEFAULT false;
+
+-- Antes da atualização, faça pg_dump -Fc. Verifique com SELECT count(avatar) FROM finance_users.
+-- Para reverter, restaure o código anterior e mantenha a coluna opcional para preservar as fotos.
+ALTER TABLE finance_users ADD COLUMN IF NOT EXISTS avatar text CHECK (length(avatar) <= 100000);

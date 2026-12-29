@@ -18,6 +18,8 @@ const outcomes = {
 };
 
 export function AdminPanel({ darkMode, onBack }) {
+  const [query, setQuery] = useState('');
+  const [onlyPending, setOnlyPending] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [refresh, setRefresh] = useState(0);
@@ -60,6 +62,11 @@ export function AdminPanel({ darkMode, onBack }) {
 
   const loading = !loadError && (!data || data.page !== page || data.refresh !== refresh);
 
+  const accounts = data?.accounts.filter(account =>
+    (!onlyPending || !account.emailVerified) &&
+    [account.username, account.email].some(value => value?.toLowerCase().includes(query.trim().toLowerCase()))
+  ) ?? [];
+
   return (
     <main className="dashboard" data-theme={darkMode ? 'dark' : 'light'}>
       <div className="shell admin-shell">
@@ -85,16 +92,19 @@ export function AdminPanel({ darkMode, onBack }) {
               <div className="stat-card"><dt>Falhas de cadastro · 30 dias</dt><dd>{data.registrationFailures}</dd></div>
               <div className="stat-card"><dt>Falhas de envio · 30 dias</dt><dd>{data.emailFailures}</dd></div>
             </dl>
-            <section className="panel" aria-labelledby="admin-accounts-title">
+            <section className="panel form-panel" aria-labelledby="admin-accounts-title">
               <h2 id="admin-accounts-title">Contas</h2>
-              {data.accounts.length === 0 && <p>Nenhuma conta nesta página.</p>}
+              <label htmlFor="search-account">Buscar nesta página</label>
+              <input id="search-account" type="search" placeholder="Usuário ou e-mail" value={query} onChange={e => setQuery(e.target.value)} />
+              <button className="theme-toggle pending-filter" aria-pressed={onlyPending} onClick={() => setOnlyPending(!onlyPending)}>Só confirmações pendentes</button>
+              <p aria-live="polite">{accounts.length} conta(s) · Página {page}</p>
               <ul className="admin-list">
-                {data.accounts.map((account) => (
+                {accounts.map((account) => (
                   <li key={account.id}>
                     <div>
                       <strong>{account.username}</strong>
                       <span>{account.email || 'Sem e-mail'}</span>
-                      <span>{dateTime.format(new Date(account.createdAt))} · {account.emailVerified ? 'Confirmado' : 'Não confirmado'}</span>
+                      <span>{dateTime.format(new Date(account.createdAt))}</span><span className={account.emailVerified ? "green" : "red"}>{account.emailVerified ? 'Confirmado' : 'Não confirmado'}</span>
                     </div>
                     {account.email && (
                       <button className="theme-toggle" type="button" disabled={sending || loading}
@@ -110,8 +120,8 @@ export function AdminPanel({ darkMode, onBack }) {
                 <button type="button" disabled={!data.hasNext || loading || sending} onClick={() => setPage(page + 1)}>Próxima</button>
               </nav>
             </section>
-            <section className="panel" aria-labelledby="admin-audit-title">
-              <h2 id="admin-audit-title">Últimas ações administrativas</h2>
+            <details className="panel">
+              <summary>Últimas ações administrativas</summary>
               {data.audit.length === 0 && <p>Nenhuma ação registrada.</p>}
               <ul className="admin-list">
                 {data.audit.map((event) => (
@@ -124,7 +134,7 @@ export function AdminPanel({ darkMode, onBack }) {
                   </li>
                 ))}
               </ul>
-            </section>
+            </details>
           </>
         )}
       </div>

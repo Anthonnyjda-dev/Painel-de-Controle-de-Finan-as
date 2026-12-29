@@ -51,15 +51,15 @@ export async function verifyPassword(password, storedHash) {
   return timingSafeEqual(key, Buffer.from(hash, 'hex')) && Boolean(storedHash);
 }
 
-export async function registerUser(pool, secret, { username, email, password }) {
+export async function registerUser(pool, secret, { username, email, password, avatar = null }) {
   const passwordHash = await hashPassword(password);
   const id = randomUUID();
   const code = newConfirmationCode();
   const result = await pool.query(`
-    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at, require_email_confirmation)
-    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes', true)
+    INSERT INTO finance_users (id, username, name, password_hash, email, email_token_hash, email_token_expires_at, require_email_confirmation, avatar)
+    VALUES ($1, $2, $2, $3, $4, $5, now() + interval '30 minutes', true, $6)
     ON CONFLICT DO NOTHING
-  `, [id, username, passwordHash, email, confirmationHash(secret, id, code)]);
+  `, [id, username, passwordHash, email, confirmationHash(secret, id, code), avatar]);
   return result.rowCount === 1 ? { id, password_hash: passwordHash, code } : null;
 }
 
@@ -219,7 +219,7 @@ export async function completeRegistration(pool, secret, account, code) {
 
 export async function findAccountSession(pool, token) {
   const { rows } = await pool.query(`
-    SELECT u.id, u.name, u.email, u.email_verified_at, u.is_admin FROM finance_sessions AS s
+    SELECT u.id, u.avatar, u.username, u.name, u.email, u.email_verified_at, u.is_admin FROM finance_sessions AS s
     JOIN finance_users AS u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > now()
       AND (NOT u.require_email_confirmation OR u.email_verified_at IS NOT NULL)

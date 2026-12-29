@@ -23,9 +23,14 @@ function readCookie(request, name) {
   return request.headers.cookie?.split(/;\s*/).find((cookie) => cookie.startsWith(`${name}=`))?.slice(name.length + 1);
 }
 
+function validAvatar(avatar) {
+  return avatar === null || (typeof avatar === 'string' && avatar.length <= 100000 &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(avatar));
+}
+
 function publicProfile(profile) {
   const { id, name, email, email_verified_at: verifiedAt, is_admin: isAdmin } = profile;
-  return { id, name, ...(profile.passwordKey ? {} : { storage: 'database', email, emailVerified: Boolean(verifiedAt), isAdmin: Boolean(isAdmin && verifiedAt) }) };
+  return { id, name, ...(profile.passwordKey ? {} : { storage: 'database', username: profile.username, avatar: profile.avatar, email, emailVerified: Boolean(verifiedAt), isAdmin: Boolean(isAdmin && verifiedAt) }) };
 }
 
 function send(response, status, body) {
@@ -88,7 +93,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
     }
     if (!validAccountId(payload.sub)) return null;
     const { rows: [account] } = await pool.query(`
-      SELECT id, name, password_hash, email, is_admin
+      SELECT id, username, avatar, name, password_hash, email, is_admin
       FROM finance_users WHERE id = $1 AND require_email_confirmation
     `, [payload.sub]);
     return account && payload.binding === pendingBinding(account) ? account : null;
@@ -236,10 +241,14 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
 
         const mock = profiles.find(({ name }) => name.toLowerCase() === user);
         if (route === 'register') {
+          const avatar = body?.avatar ?? null;
+          if (!validAvatar(avatar)) {
+            return reply(400, { error: 'Foto de perfil inválida.' });
+          }
           if (!validPassword(password) || password !== passwordConfirmation) {
             return reply(400, { error: 'Use pelo menos 8 caracteres e confirme a mesma senha.' });
           }
-          const account = !mock && await registerUser(pool, secret, { username: user, email: address, password });
+          const account = !mock && await registerUser(pool, secret, { username: user, email: address, password, avatar });
           if (!account) return reply(400, { error: 'Não foi possível criar a conta com esse usuário e e-mail.' });
           await setPendingRegistration(response, account);
           const emailSent = await deliver(address, 'signup', account.code);
@@ -273,7 +282,7 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         }
 
         const { rows: [account] } = await pool.query(
-          'SELECT id, name, password_hash, email, email_verified_at, is_admin, require_email_confirmation FROM finance_users WHERE username = $1', [user],
+          'SELECT id, username, avatar, name, password_hash, email, email_verified_at, is_admin, require_email_confirmation FROM finance_users WHERE username = $1', [user],
         );
         if (!await verifyPassword(password, account?.password_hash)) {
           return reply(401, { error: 'Usuário ou senha incorretos.' });
@@ -314,6 +323,54 @@ export function createFinanceApi(config, sendEmail = createEmailSender(config)) 
         return reply(200, profile ? publicProfile(profile) : null);
       }
       if (!profile) return reply(401, { error: 'Entre no seu perfil para continuar.' });
+
+      if (method === 'POST' && route === 'profile') {
+        if (profile.passwordKey) return reply(403, { error: 'Perfil especial não editável.' });
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
+          return reply(400, { error: 'Requisição inválida.' });
+        }
+        let changes;
+        try {
+          changes = await readBody(request);
+        } catch {
+          return reply(400, { error: 'Confira os dados do perfil.' });
+        }
+        if (changes?.accountId !== profile.id) {
+          return reply(409, { error: 'A conta mudou. Recarregue a página.' });
+        }
+        const { avatar, password } = changes;
+        const username = typeof changes.username === 'string' ? changes.username.trim().toLowerCase() : '';
+        const name = typeof changes.name === 'string' ? changes.name.trim() : '';
+        if (!validUsername(username) || profiles.some(item => item.name.toLowerCase() === username)) {
+          return reply(400, { error: 'Nome de usuário inválido ou reservado.' });
+        }
+        if (!name || name.length > 60 || /\p{Cc}/u.test(name) || !validAvatar(avatar)) {
+          return reply(400, { error: 'Confira o nome de exibição e a foto.' });
+        }
+        let hash = null;
+        if (username !== profile.username) {
+          if (!await allowAuthAttempt(pool, request, route, profile.id, config.VERCEL === '1')) {
+            return reply(429, { error: 'Muitas tentativas. Aguarde 15 minutos.' });
+          }
+          const { rows } = await pool.query('SELECT password_hash FROM finance_users WHERE id = $1', [profile.id]);
+          hash = rows[0]?.password_hash;
+          if (!hash || typeof password !== 'string' || !password || password.length > 128 || !await verifyPassword(password, hash)) {
+            return reply(403, { error: 'Confira sua senha atual.' });
+          }
+        }
+        try {
+          const { rows } = await pool.query(`
+            UPDATE finance_users SET username = $2, name = $3, avatar = $4
+            WHERE id = $1 AND username = $5 AND ($6::text IS NULL OR password_hash = $6)
+            RETURNING id, username, name, avatar, email, email_verified_at, is_admin
+          `, [profile.id, username, name, avatar, profile.username, hash]);
+          if (!rows.length) return reply(409, { error: 'Perfil alterado. Recarregue a página.' });
+          return reply(200, publicProfile(rows[0]));
+        } catch (error) {
+          if (error.code === '23505') return reply(409, { error: 'Esse nome de usuário já está em uso.' });
+          throw error;
+        }
+      }
 
       if (route.startsWith('admin')) {
         if (!profile.is_admin || !profile.email_verified_at) return reply(403, { error: 'Acesso administrativo necessário.' });

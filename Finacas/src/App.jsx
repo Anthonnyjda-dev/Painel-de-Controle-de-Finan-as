@@ -1,3 +1,4 @@
+import { PhotoPicker } from './components/Avatar';
 import { Brand } from './components/Brand';
 import { useEffect, useState } from 'react';
 import { EmailConfirmation } from './components/EmailConfirmation';
@@ -11,6 +12,8 @@ function App() {
   const [profile, setProfile] = useState(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [loadingSession, setLoadingSession] = useState(true);
+  const [photo, setPhoto] = useState(null);
+  const [processing, setProcessing] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [mode, setMode] = useState('login');
@@ -51,7 +54,7 @@ function App() {
 
   async function submitAccessForm(event) {
     event.preventDefault();
-    if (pending || loadingSession) return;
+    if (pending || processing || loadingSession) return;
     setPending(true);
     setError('');
     setNotice('');
@@ -65,7 +68,8 @@ function App() {
         setMode('reset');
         setNotice('Se o e-mail estiver confirmado, você receberá um código de recuperação.');
       } else if (registering) {
-        const result = await financeApi(mode, 'POST', { username, email, password, passwordConfirmation });
+        const result = await financeApi(mode, 'POST', { username, email, password, passwordConfirmation, avatar: photo });
+        setPhoto(null);
         setMode('verifyregistration');
         setNotice(result.emailSent ? 'Enviamos um código para seu e-mail.' : 'O e-mail não pôde ser enviado. Solicite um novo código.');
       } else if (resendingVerification) {
@@ -103,6 +107,7 @@ function App() {
   }
 
   function changeMode(nextMode) {
+    setPhoto(null);
     setMode(nextMode);
     setError('');
     setNotice('');
@@ -158,7 +163,7 @@ function App() {
     return (
       <FinanceProvider key={profile.id} profileId={profile.id} storeDescriptions={profile.storage === 'database'}>
         <Dashboard
-          profileName={profile.name}
+          profileName={profile.name} profile={profile} onUpdateProfile={setProfile}
           onOpenAdmin={profile.isAdmin ? () => setAdminOpen(true) : undefined}
           onConfirmEmail={profile.storage === 'database' && !profile.emailVerified ? () => setConfirmingEmail(true) : undefined}
           storeDescriptions={profile.storage === 'database'}
@@ -183,6 +188,7 @@ function App() {
         {recovering && <p>Informe o e-mail confirmado na sua conta.</p>}
         {resetting && <p>Use o código recebido por e-mail ou fornecido pelo responsável pelo Meu Financeiro.</p>}
         <form onSubmit={submitAccessForm}>
+          {registering && <PhotoPicker name={username} photo={photo} onChange={setPhoto} busy={processing || pending} setBusy={setProcessing} />}
           {(registering || recovering) && <>
             <label htmlFor="signup-email">E-mail</label>
             <input id="signup-email" name="email" type="email" autoComplete="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} required />
@@ -231,18 +237,18 @@ function App() {
             </>}
           </>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="save-button" type="submit" disabled={pending || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : recovering ? 'Enviar código por e-mail' : formTitles[mode]}</button>
+          <button className="save-button" type="submit" disabled={pending || processing || loadingSession}>{loadingSession ? 'Verificando sessão…' : pending ? 'Aguarde…' : recovering ? 'Enviar código por e-mail' : formTitles[mode]}</button>
         </form>
         {verifyingRegistration && <button className="theme-toggle invite-toggle" type="button" disabled={pending} onClick={() => changeMode('resendverification')}>Reenviar código</button>}
         {resendingVerification && <button className="theme-toggle invite-toggle" type="button" disabled={pending} onClick={() => changeMode('verifyregistration')}>Voltar à confirmação</button>}
         {recovering && <button className="theme-toggle invite-toggle" type="button" disabled={pending} onClick={() => changeMode('reset')}>Já tenho um código</button>}
         {mode === 'login' ? (
           <>
-            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('recover')}>Esqueci minha senha</button>
-            <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('register')}>Criar conta</button>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || processing || loadingSession} onClick={() => changeMode('recover')}>Esqueci minha senha</button>
+            <button className="theme-toggle invite-toggle" type="button" disabled={pending || processing || loadingSession} onClick={() => changeMode('register')}>Criar conta</button>
           </>
         ) : (
-          <button className="theme-toggle invite-toggle" type="button" disabled={pending || loadingSession} onClick={() => changeMode('login')}>Voltar para entrar</button>
+          <button className="theme-toggle invite-toggle" type="button" disabled={pending || processing || loadingSession} onClick={() => changeMode('login')}>Voltar para entrar</button>
         )}
       </section>
     </main>

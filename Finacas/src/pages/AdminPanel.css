@@ -20,3 +20,12 @@
 }
 .admin-list li > div { min-width: 0; overflow-wrap: anywhere; }
 .admin-list li span { display: block; font-size: 0.875rem; margin-top: 4px; }
+.admin-shell h1 { font-size: 26px; font-weight: 750; }
+.admin-metrics .stat-card { border-top: 3px solid #81bbae; padding: 15px; font-size: 14px; }
+.admin-metrics .stat-card:nth-child(n+3) { border-color: #efad70; }
+.admin-shell summary { font-weight: 700; cursor: pointer; }
+.pending-filter { margin: 12px 0; }
+.admin-shell .pending-filter[aria-pressed=true] { background: #c9efe3; color: #17473e; }
+.admin-list li { border-color: var(--line); }
+.admin-list li:last-child { border: none; }
+.admin-shell .week-actions { justify-content: space-between; }
