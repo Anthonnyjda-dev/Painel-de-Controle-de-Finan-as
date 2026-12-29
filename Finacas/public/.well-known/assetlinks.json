@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "br.com.anthonnyjda.meufinanceiro",
+    "sha256_cert_fingerprints": ["65:76:66:E8:97:50:3E:91:30:BE:3E:00:E4:27:37:6D:0A:35:00:C1:31:58:6B:86:E3:A6:EB:5B:52:8C:75:06"]
+  }
+}]
